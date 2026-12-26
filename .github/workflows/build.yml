@@ -17,6 +17,8 @@ jobs:
       - name: Build Linux (.tar.gz e .deb)
         env:
           PKG_CONFIG_PATH: ${{ runner.temp }}/pkgconfig
+          CGO_ENABLED: "1"
+          GOAMD64: "v1"
         run: |
           mkdir -p "$RUNNER_TEMP/pkgconfig"
           PC_SRC="$(pkg-config --path webkit2gtk-4.1)"
