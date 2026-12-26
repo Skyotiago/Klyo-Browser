@@ -19,7 +19,11 @@ jobs:
           PKG_CONFIG_PATH: ${{ runner.temp }}/pkgconfig
         run: |
           mkdir -p "$RUNNER_TEMP/pkgconfig"
-          sed 's/webkit2gtk-4\.1/webkit2gtk-4.0/g; s/WebKitGTK 4.1/WebKitGTK 4.0/g' /usr/lib/x86_64-linux-gnu/pkgconfig/webkit2gtk-4.1.pc > "$RUNNER_TEMP/pkgconfig/webkit2gtk-4.0.pc"
+          PC_SRC="$(pkg-config --path webkit2gtk-4.1)"
+          sed -E 's/(^|[[:space:]-])webkit2gtk-4\.1([[:space:]]|$)/\1webkit2gtk-4.0\2/g; s/WebKitGTK 4\.1/WebKitGTK 4.0/g' "$PC_SRC" > "$RUNNER_TEMP/pkgconfig/webkit2gtk-4.0.pc"
+          LIBS_41="$(pkg-config --libs webkit2gtk-4.1 | sed 's/-lwebkit2gtk-4\.1/-lwebkit2gtk-4.1/g')"
+          cat <<EOF > "$RUNNER_TEMP/pkgconfig/webkit2gtk-4.0.pc"
+          EOF
           CGO_ENABLED=1 go build -ldflags="-s -w" -o velo-browser .
           mkdir -p dist/velo-browser-linux-amd64 dist/velo-deb/DEBIAN dist/velo-deb/usr/local/bin
           cp velo-browser dist/velo-browser-linux-amd64/
