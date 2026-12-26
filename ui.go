@@ -1110,6 +1110,7 @@ func buildChromeScript(cfg Config) string {
   let activeTabId = 0;
   let lastKnownURL = HOME_URL;
   let lastTabsSignature = "";
+  let lastRenderedActiveId = -1;
   let settingsOpen = false;
   let lastNavState = null;
 
@@ -1319,6 +1320,10 @@ func buildChromeScript(cfg Config) string {
     if (sig === lastTabsSignature) return;
     lastTabsSignature = sig;
 
+    const prevScrollLeft = tabListEl.scrollLeft;
+    const prevActiveId = lastRenderedActiveId;
+    const keepScroll = activeTabId === prevActiveId;
+
     while (tabListEl.firstChild) {
       tabListEl.removeChild(tabListEl.firstChild);
     }
@@ -1375,8 +1380,14 @@ func buildChromeScript(cfg Config) string {
       if (tab.active) activeEl = btn;
     });
 
-    if (activeEl && typeof activeEl.scrollIntoView === "function") {
+    tabListEl.scrollLeft = prevScrollLeft;
+    lastRenderedActiveId = activeTabId;
+    if (activeEl && activeTabId !== prevActiveId && typeof activeEl.scrollIntoView === "function") {
       activeEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+    } else if (keepScroll && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(function () {
+        if (activeTabId === prevActiveId) tabListEl.scrollLeft = prevScrollLeft;
+      });
     }
   }
 
@@ -1517,9 +1528,34 @@ func buildChromeScript(cfg Config) string {
   }
 
   function init() {
+    if (!document.getElementById("velo-tabstrip-layout-fix")) {
+      const style = document.createElement("style");
+      style.id = "velo-tabstrip-layout-fix";
+      style.textContent = [
+        "#velo-tabs { display: flex !important; align-items: flex-end !important; justify-content: flex-start !important; gap: 0 !important; width: 100%% !important; height: 30px !important; padding: 4px 8px 0 8px !important; background: var(--velo-tabstrip-bg) !important; border-bottom: 1px solid var(--velo-border) !important; overflow: hidden !important; box-sizing: border-box !important; }",
+        "#velo-tab-list { display: inline-flex !important; align-items: flex-end !important; gap: 2px !important; flex: 0 1 auto !important; width: fit-content !important; max-width: calc(100%% - 32px) !important; min-width: 0 !important; margin: 0 !important; overflow-x: auto !important; overflow-y: hidden !important; scrollbar-width: none !important; }",
+        "#velo-tab-list::-webkit-scrollbar { display: none !important; }",
+        ".velo-tab { flex: 0 0 150px !important; width: 150px !important; min-width: 150px !important; max-width: 150px !important; margin-right: 0 !important; }",
+        ".velo-tab-title { flex: 1 1 auto !important; min-width: 0 !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }",
+        "#velo-new-tab { flex: 0 0 auto !important; margin-left: 2px !important; margin-right: 0 !important; overflow: hidden !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; width: 24px !important; height: 24px !important; margin-bottom: 1px !important; padding: 0 !important; border: 0 !important; border-radius: 6px !important; background: transparent !important; color: var(--velo-muted) !important; font-family: inherit !important; font-size: 16px !important; font-weight: 400 !important; line-height: 1 !important; cursor: pointer !important; transition: background-color 120ms ease, color 120ms ease !important; }"
+      ].join("\n");
+      (document.head || document.documentElement).appendChild(style);
+    }
     tabsEl = document.getElementById("velo-tabs");
     tabListEl = document.getElementById("velo-tab-list");
     newTabBtn = document.getElementById("velo-new-tab");
+    function handleTabWheel(e) {
+      if (!tabListEl || tabListEl.scrollWidth <= tabListEl.clientWidth) return;
+      const dx = e.deltaX || 0;
+      const dy = e.deltaY || 0;
+      const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      if (!delta) return;
+      const scale = e.deltaMode === 1 ? 16 : 1;
+      const before = tabListEl.scrollLeft;
+      tabListEl.scrollLeft += delta * scale;
+      if (tabListEl.scrollLeft !== before) e.preventDefault();
+    }
+    if (tabsEl) tabsEl.addEventListener("wheel", handleTabWheel, { passive: false });
     backBtn = document.getElementById("velo-back");
     forwardBtn = document.getElementById("velo-forward");
     reloadBtn = document.getElementById("velo-reload");
