@@ -27,6 +27,7 @@ jobs:
           pkg-config --exists --print-errors gtk+-3.0 webkit2gtk-4.0
           pkg-config --libs webkit2gtk-4.0
           CGO_ENABLED=1 go build -ldflags="-s -w" -o velo-browser .
+          objcopy --remove-section=.note.gnu.property velo-browser
           mkdir -p dist/velo-browser-linux-amd64 dist/velo-deb/DEBIAN dist/velo-deb/usr/local/bin
           cp velo-browser dist/velo-browser-linux-amd64/
           tar -czvf dist/velo-browser-linux-amd64.tar.gz -C dist velo-browser-linux-amd64
