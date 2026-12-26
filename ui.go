@@ -458,7 +458,7 @@ func (u *UI) dispatchAsync(fn func()) {
 			dispatcher.DispatchAsync(fn)
 			return
 		}
-		if _, isLinux := backend.(*LinuxBackend); isLinux {
+		if fallback, ok := backend.(interface{ NeedsAsyncFallback() bool }); ok && fallback.NeedsAsyncFallback() {
 			go fn()
 			return
 		}
