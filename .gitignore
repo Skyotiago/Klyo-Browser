@@ -35,3 +35,11 @@ go.work.sum
 velo-browser
 velo-browser.exe
 vendor/
+
+# Builds locais e artefactos
+velo-browser
+*.exe
+*.tar.gz
+*.zip
+*.deb
+dist/
