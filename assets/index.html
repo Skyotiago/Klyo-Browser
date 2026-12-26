@@ -382,6 +382,10 @@
       top: 6px;
       right: 10px;
       width: 300px;
+      max-height: calc(100% - 12px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
       padding: 14px;
       border: 1px solid var(--velo-border);
       border-radius: 10px;
@@ -396,10 +400,47 @@
     }
 
     .velo-modal-header {
+      flex: 0 0 auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
       margin-bottom: 10px;
+    }
+
+    .velo-settings-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .velo-settings-footer {
+      flex: 0 0 auto;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--velo-border);
+    }
+
+    .velo-save-btn {
+      width: 100%;
+      height: 30px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--velo-accent);
+      color: var(--velo-accent-text);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .velo-save-btn:hover {
+      opacity: 0.92;
+    }
+
+    .velo-save-btn:focus-visible {
+      outline: 2px solid var(--velo-accent);
+      outline-offset: 2px;
     }
 
     .velo-modal-title {
@@ -501,9 +542,7 @@
     }
 
     .velo-modal-footer {
-      margin-top: 10px;
-      padding-top: 8px;
-      border-top: 1px solid var(--velo-border);
+      margin-top: 6px;
       font-size: 11px;
       color: var(--velo-muted);
       text-align: center;
@@ -575,30 +614,35 @@
           <button id="velo-settings-close" class="velo-modal-close" type="button" title="Fechar (Esc)" aria-label="Fechar definições">&times;</button>
         </div>
 
-        <div class="velo-setting-group">
-          <span id="velo-label-tabmode" class="velo-setting-label">Modo de separadores</span>
-          <div class="velo-segmented" role="group" aria-label="Modo de separadores">
-            <button id="velo-mode-light" class="velo-seg-btn" type="button" data-mode="light">Leve</button>
-            <button id="velo-mode-real" class="velo-seg-btn" type="button" data-mode="real">Real</button>
+        <div class="velo-settings-body">
+          <div class="velo-setting-group">
+            <span id="velo-label-tabmode" class="velo-setting-label">Modo de separadores</span>
+            <div class="velo-segmented" role="group" aria-label="Modo de separadores">
+              <button id="velo-mode-light" class="velo-seg-btn" type="button" data-mode="light">Leve</button>
+              <button id="velo-mode-real" class="velo-seg-btn" type="button" data-mode="real">Real</button>
+            </div>
+            <p id="velo-mode-hint" class="velo-setting-hint"></p>
           </div>
-          <p id="velo-mode-hint" class="velo-setting-hint"></p>
+
+          <div class="velo-setting-group">
+            <span id="velo-label-lang" class="velo-setting-label">Idioma</span>
+            <div class="velo-segmented" role="group" aria-label="Idioma">
+              <button id="velo-lang-pt" class="velo-seg-btn" type="button" data-lang="pt">Português (PT)</button>
+              <button id="velo-lang-en" class="velo-seg-btn" type="button" data-lang="en">English (EN)</button>
+            </div>
+          </div>
+
+          <label class="velo-check-row" for="velo-save-settings">
+            <input id="velo-save-settings" type="checkbox">
+            <span id="velo-label-save">Guardar definições (JSON local)</span>
+          </label>
         </div>
 
-        <div class="velo-setting-group">
-          <span id="velo-label-lang" class="velo-setting-label">Idioma</span>
-          <div class="velo-segmented" role="group" aria-label="Idioma">
-            <button id="velo-lang-pt" class="velo-seg-btn" type="button" data-lang="pt">Português (PT)</button>
-            <button id="velo-lang-en" class="velo-seg-btn" type="button" data-lang="en">English (EN)</button>
+        <div class="velo-settings-footer">
+          <button id="velo-save-changes" class="velo-save-btn" type="button">Guardar alterações</button>
+          <div id="velo-modal-footer" class="velo-modal-footer">
+            Sem telemetria · Histórico apenas em memória
           </div>
-        </div>
-
-        <label class="velo-check-row" for="velo-save-settings">
-          <input id="velo-save-settings" type="checkbox">
-          <span id="velo-label-save">Guardar definições (JSON local)</span>
-        </label>
-
-        <div id="velo-modal-footer" class="velo-modal-footer">
-          Sem telemetria · Histórico apenas em memória
         </div>
       </div>
     </div>

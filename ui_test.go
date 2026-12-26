@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	webview "github.com/webview/webview_go"
@@ -291,6 +292,13 @@ func TestTabsIsolationScrollAndLifecycle(t *testing.T) {
 	st = ui.SwitchTab(tab1ID)
 	if st.ActiveTabID != tab1ID || st.URL != "https://example.com/" || !st.CanBack || !st.CanForward || st.ScrollY != 420 {
 		t.Fatalf("switching back to tab 1 failed: %+v", st)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(fw.navigated) > 0 && fw.navigated[len(fw.navigated)-1] == "https://example.com/" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	if lastNav := fw.navigated[len(fw.navigated)-1]; lastNav != "https://example.com/" {
 		t.Fatalf("expected WebView Navigate to tab 1 URL, got %q", lastNav)

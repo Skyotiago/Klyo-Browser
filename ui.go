@@ -52,8 +52,9 @@ type UI struct {
 	tabs      *TabManager
 	contentJS string
 	chromeJS  string
-	navMode   navMode
-	prevURL   string
+	navMode      navMode
+	prevURL      string
+	settingsOpen bool
 }
 
 // NewUI creates a new UI controller bound to the given WebView and Config.
@@ -159,20 +160,46 @@ func (u *UI) FocusAddressBar() {
 	backend.EvalChrome("if (typeof window.__veloFocusAddressBar === 'function') window.__veloFocusAddressBar();")
 }
 
-// SetSettingsOpen resizes the dedicated topbar chrome container when the settings modal opens/closes.
+// SetSettingsOpen toggles the Settings panel. Backends that support the native
+// GtkOverlay drawer (Linux) show it over the page without resizing the chrome;
+// other backends keep the legacy chrome-height fallback.
 func (u *UI) SetSettingsOpen(open bool) {
 	u.mu.Lock()
 	backend := u.backend
 	h := u.cfg.ToolbarHeight
+	lang := u.cfg.Language
+	mode := u.cfg.TabMode
+	save := u.cfg.SaveSettings
+	u.settingsOpen = open
+	u.mu.Unlock()
+
 	if h <= 0 {
 		h = 72
 	}
-	u.mu.Unlock()
+
+	if panel, ok := backend.(interface {
+		SetSettingsPanel(open bool, lang string, mode string, save bool)
+	}); ok {
+		panel.SetSettingsPanel(open, lang, mode, save)
+		return
+	}
 
 	if open {
 		backend.SetChromeHeight(h + 280)
 	} else {
 		backend.SetChromeHeight(h)
+	}
+}
+
+func (u *UI) syncSettingsPanel(lang, mode string, save bool) {
+	u.mu.Lock()
+	backend := u.backend
+	open := u.settingsOpen
+	u.mu.Unlock()
+	if panel, ok := backend.(interface {
+		SetSettingsPanel(open bool, lang string, mode string, save bool)
+	}); ok {
+		panel.SetSettingsPanel(open, lang, mode, save)
 	}
 }
 
@@ -225,11 +252,13 @@ func (u *UI) SetSettings(tabMode string, language string, saveSettings bool) Nav
 
 		u.syncUIState(state)
 		u.setWindowTitle(title)
+		u.syncSettingsPanel(lang, mode, saveSettings)
 		return state
 	}
 
 	state := u.NavState()
 	u.syncUIState(state)
+	u.syncSettingsPanel(lang, mode, saveSettings)
 	return state
 }
 
@@ -240,6 +269,11 @@ func (u *UI) NewTab() NavState {
 	u.mu.Lock()
 	prev := u.activeURLLocked()
 	tab := u.tabs.Create(target)
+	// Initialize the new tab immediately so it never inherits the previous tab's
+	// URL or title before the first page load completes.
+	tab.URL = target
+	tab.Title = ""
+	tab.SetTitle("", target)
 	u.prevURL = prev
 	u.navMode = navTabSwitch
 	state := u.navStateLocked()
@@ -249,7 +283,7 @@ func (u *UI) NewTab() NavState {
 
 	backend.EnsureTab(tab)
 	backend.ActivateTab(tab, true)
-	u.syncUIState(state)
+	u.syncUIStateWithForce(state, true)
 	u.setWindowTitle(title)
 	return state
 }
@@ -314,16 +348,30 @@ func (u *UI) SwitchTab(id int) NavState {
 		u.prevURL = prevURL
 		u.navMode = navTabSwitch
 	}
+	if isBlankURL(tab.URL) {
+		tab.URL = u.cfg.HomeURL
+	}
+	if strings.TrimSpace(tab.Title) == "" {
+		tab.SetTitle("", tab.URL)
+	}
 	state := u.navStateLocked()
 	title := u.windowTitleLocked()
 	backend := u.backend
 	u.mu.Unlock()
 
 	if !alreadyActive {
-		backend.ActivateTab(tab, true)
+		u.syncUIStateWithForce(state, true)
 		u.setWindowTitle(title)
+		if inLiteMode(backend) {
+			u.dispatchAsync(func() {
+				backend.ActivateTab(tab, true)
+			})
+		} else {
+			backend.ActivateTab(tab, true)
+		}
+		return state
 	}
-	u.syncUIState(state)
+	u.syncUIStateWithForce(state, true)
 	return state
 }
 
@@ -360,17 +408,64 @@ func (u *UI) cycleTab(forward bool) NavState {
 		u.prevURL = prevURL
 		u.navMode = navTabSwitch
 	}
+	if isBlankURL(tab.URL) {
+		tab.URL = u.cfg.HomeURL
+	}
+	if strings.TrimSpace(tab.Title) == "" {
+		tab.SetTitle("", tab.URL)
+	}
 	state := u.navStateLocked()
 	title := u.windowTitleLocked()
 	backend := u.backend
 	u.mu.Unlock()
 
 	if !sameTab {
-		backend.ActivateTab(tab, true)
+		u.syncUIStateWithForce(state, true)
 		u.setWindowTitle(title)
+		if inLiteMode(backend) {
+			u.dispatchAsync(func() {
+				backend.ActivateTab(tab, true)
+			})
+		} else {
+			backend.ActivateTab(tab, true)
+		}
+		return state
 	}
-	u.syncUIState(state)
+	u.syncUIStateWithForce(state, true)
 	return state
+}
+
+type asyncDispatcher interface {
+	DispatchAsync(fn func())
+}
+
+func inLiteMode(backend TabBackend) bool {
+	if backend == nil {
+		return true
+	}
+	return NormalizeTabMode(backend.Mode()) == TabModeLight
+}
+
+func (u *UI) dispatchAsync(fn func()) {
+	if fn == nil {
+		return
+	}
+	u.mu.Lock()
+	backend := u.backend
+	u.mu.Unlock()
+	if backend != nil {
+		if dispatcher, ok := backend.(asyncDispatcher); ok {
+			dispatcher.DispatchAsync(fn)
+			return
+		}
+		if _, isLinux := backend.(*LinuxBackend); isLinux {
+			go fn()
+			return
+		}
+		backend.Dispatch(fn)
+		return
+	}
+	go fn()
 }
 
 // Navigate resolves user input into a URL or DuckDuckGo Lite search and navigates the active tab.
@@ -601,6 +696,16 @@ func (u *UI) updateTitleForTab(tabID int, pageTitle, pageURL string) NavState {
 		}
 	} else {
 		tab = u.ensureActiveTabLocked()
+	}
+
+	if isBlankURL(tab.URL) {
+		tab.URL = u.cfg.HomeURL
+	}
+	if strings.TrimSpace(tab.Title) == "" {
+		tab.SetTitle("", tab.URL)
+	}
+	if isBlankURL(tab.URL) {
+		tab.URL = u.cfg.HomeURL
 	}
 
 	isActive := u.tabs.Active() != nil && u.tabs.Active().ID == tab.ID
@@ -1006,6 +1111,7 @@ func buildChromeScript(cfg Config) string {
   let lastKnownURL = HOME_URL;
   let lastTabsSignature = "";
   let settingsOpen = false;
+  let lastNavState = null;
 
   const I18N = {
     pt: {
@@ -1032,7 +1138,8 @@ func buildChromeScript(cfg Config) string {
       hintLight: "Uma única WebView partilhada com separadores em memória e restauro de scroll. Consumo mínimo de RAM.",
       hintReal: "WebKitWebView independente por separador (GtkStack): preserva DOM, JS, vídeos, formulários e scroll vivos.",
       langLabel: "Idioma",
-      saveLabel: "Guardar definições (JSON local)",
+      saveLabel: "Incluir persistência JSON ao guardar",
+      saveChanges: "Fechar",
       footer: "Sem telemetria · Histórico apenas em memória"
     },
     en: {
@@ -1059,7 +1166,8 @@ func buildChromeScript(cfg Config) string {
       hintLight: "Single shared WebView with in-memory tabs and scroll restore. Minimal RAM usage.",
       hintReal: "Independent WebKitWebView per tab (GtkStack): keeps DOM, JS, videos, forms, and scroll alive.",
       langLabel: "Language",
-      saveLabel: "Save settings (local JSON)",
+      saveLabel: "Include JSON persistence when saving",
+      saveChanges: "Close",
       footer: "No telemetry · In-memory history only"
     }
   };
@@ -1068,6 +1176,7 @@ func buildChromeScript(cfg Config) string {
   let tabListEl, settingsBtn, settingsModal, settingsBackdrop, settingsCloseBtn;
   let settingsTitleEl, tabModeLabelEl, modeLightBtn, modeRealBtn, modeHintEl;
   let langLabelEl, langPtBtn, langEnBtn, saveLabelEl, saveSettingsCheckbox, footerEl;
+  let closeSettingsBtn, nativeSettings = false, lastNativeSettingsOpen = false;
 
   function t(key) {
     const dict = I18N[currentLang] || I18N.pt;
@@ -1143,6 +1252,7 @@ func buildChromeScript(cfg Config) string {
     if (modeHintEl) modeHintEl.textContent = currentTabMode === "real" ? t("hintReal") : t("hintLight");
     if (langLabelEl) langLabelEl.textContent = t("langLabel");
     if (saveLabelEl) saveLabelEl.textContent = t("saveLabel");
+    if (closeSettingsBtn) closeSettingsBtn.textContent = t("closeSettings");
     if (footerEl) footerEl.textContent = t("footer");
     if (langPtBtn) {
       langPtBtn.classList.toggle("is-selected", currentLang === "pt");
@@ -1172,17 +1282,25 @@ func buildChromeScript(cfg Config) string {
     }
   }
 
-  function setSettingsOpen(open) {
+  function setSettingsOpen(open, fromNative) {
     settingsOpen = Boolean(open);
-    if (settingsModal) settingsModal.hidden = !settingsOpen;
-    if (settingsBackdrop) settingsBackdrop.hidden = !settingsOpen;
+    const showHtml = settingsOpen && !nativeSettings;
+    if (settingsModal) settingsModal.hidden = !showHtml;
+    if (settingsBackdrop) settingsBackdrop.hidden = !showHtml;
     if (settingsBtn) {
       settingsBtn.classList.toggle("is-open", settingsOpen);
       settingsBtn.setAttribute("aria-expanded", settingsOpen ? "true" : "false");
     }
-    if (typeof window.veloSetSettingsOpen === "function") {
-      window.veloSetSettingsOpen(settingsOpen);
+    if (fromNative) {
+      lastNativeSettingsOpen = settingsOpen;
+      return;
     }
+    if (typeof window.veloSetSettingsOpen !== "function") return;
+    if (nativeSettings) {
+      if (settingsOpen === lastNativeSettingsOpen) return;
+      lastNativeSettingsOpen = settingsOpen;
+    }
+    window.veloSetSettingsOpen(settingsOpen);
   }
 
   function updateSettings(tabMode, lang, saveSettings) {
@@ -1196,7 +1314,7 @@ func buildChromeScript(cfg Config) string {
   function renderTabs(tabs) {
     if (!tabListEl || !Array.isArray(tabs)) return;
     const sig = currentLang + "|" + tabs.map(function (tab) {
-      return tab.id + ":" + (tab.active ? "1" : "0") + ":" + (tab.title || "");
+      return tab.id + ":" + (tab.active ? "1" : "0") + ":" + (tab.title || "") + ":" + (tab.url || "");
     }).join("\x1f");
     if (sig === lastTabsSignature) return;
     lastTabsSignature = sig;
@@ -1237,6 +1355,7 @@ func buildChromeScript(cfg Config) string {
       btn.addEventListener("click", function (e) {
         e.preventDefault();
         e.stopPropagation();
+        switchTabLocal(tab.id);
         if (typeof window.veloSwitchTab === "function") {
           Promise.resolve(window.veloSwitchTab(tab.id)).then(function (s) { setNavState(s, true); });
         }
@@ -1245,6 +1364,7 @@ func buildChromeScript(cfg Config) string {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           e.stopPropagation();
+          switchTabLocal(tab.id);
           if (typeof window.veloSwitchTab === "function") {
             Promise.resolve(window.veloSwitchTab(tab.id)).then(function (s) { setNavState(s, true); });
           }
@@ -1260,9 +1380,51 @@ func buildChromeScript(cfg Config) string {
     }
   }
 
+  function optimisticState() {
+    if (!Array.isArray(lastNavState.tabs)) return null;
+    return lastNavState;
+  }
+
+  function switchTabLocal(id) {
+    const base = optimisticState();
+    if (!base) return false;
+    const tabs = base.tabs.map(function (tab) {
+      return {
+        id: tab.id,
+        title: tab.title || t("defaultTabTitle"),
+        url: tab.url || HOME_URL,
+        active: tab.id === id
+      };
+    });
+    let target = null;
+    tabs.forEach(function (tab) { if (tab.active) target = tab; });
+    if (!target) return false;
+    const next = {
+      url: target.url || HOME_URL,
+      canBack: false,
+      canForward: false,
+      activeTabId: target.id,
+      tabs: tabs,
+      tabMode: base.tabMode,
+      language: base.language,
+      saveSettings: base.saveSettings,
+      scrollY: 0
+    };
+    setNavState(next, true);
+    return true;
+  }
+
   function setNavState(state, forceURL) {
     if (!state || typeof state !== "object") return;
+    lastNavState = state;
     if (typeof state.activeTabId === "number") activeTabId = state.activeTabId;
+    if (Array.isArray(state.tabs)) {
+      state.tabs.forEach(function (tab) {
+        if (tab && tab.active && !isBlank(tab.url)) {
+          lastKnownURL = tab.url;
+        }
+      });
+    }
     if (typeof state.tabMode === "string" || typeof state.language === "string" || typeof state.saveSettings === "boolean") {
       applySettingsUI(
         state.tabMode || currentTabMode,
@@ -1282,6 +1444,10 @@ func buildChromeScript(cfg Config) string {
   }
 
   window.__veloSetNavState = setNavState;
+  window.__veloApplyNativeSettings = function (open) {
+    nativeSettings = true;
+    setSettingsOpen(Boolean(open), true);
+  };
   window.__veloFocusAddressBar = function () {
     setSettingsOpen(false);
     if (inputEl) {
@@ -1297,6 +1463,15 @@ func buildChromeScript(cfg Config) string {
     if (e.ctrlKey && !e.altKey && key === "tab") {
       e.preventDefault();
       e.stopPropagation();
+      const base = optimisticState();
+      if (base && Array.isArray(base.tabs) && base.tabs.length > 1) {
+        let idx = base.tabs.findIndex(function (tab) { return tab.active; });
+        if (idx < 0) idx = 0;
+        const nextIdx = e.shiftKey
+          ? (idx - 1 + base.tabs.length) %% base.tabs.length
+          : (idx + 1) %% base.tabs.length;
+        switchTabLocal(base.tabs[nextIdx].id);
+      }
       const fn = e.shiftKey ? window.veloPrevTab : window.veloNextTab;
       if (typeof fn === "function") Promise.resolve(fn()).then(function (s) { setNavState(s, true); });
       return;
@@ -1365,6 +1540,7 @@ func buildChromeScript(cfg Config) string {
     saveLabelEl = document.getElementById("velo-label-save");
     saveSettingsCheckbox = document.getElementById("velo-save-settings");
     footerEl = document.getElementById("velo-modal-footer");
+    closeSettingsBtn = document.getElementById("velo-save-changes");
     const formEl = document.getElementById("velo-form");
 
     applyNavButtons(false, false);
@@ -1423,6 +1599,7 @@ func buildChromeScript(cfg Config) string {
     }
     if (settingsCloseBtn) settingsCloseBtn.addEventListener("click", function () { setSettingsOpen(false); });
     if (settingsBackdrop) settingsBackdrop.addEventListener("click", function () { setSettingsOpen(false); });
+    if (closeSettingsBtn) closeSettingsBtn.addEventListener("click", function () { setSettingsOpen(false); });
     if (modeLightBtn) modeLightBtn.addEventListener("click", function () { updateSettings("light", currentLang, currentSaveSettings); });
     if (modeRealBtn) modeRealBtn.addEventListener("click", function () { updateSettings("real", currentLang, currentSaveSettings); });
     if (langPtBtn) langPtBtn.addEventListener("click", function () { updateSettings(currentTabMode, "pt", currentSaveSettings); });

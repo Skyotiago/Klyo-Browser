@@ -7,10 +7,16 @@ package main
 #include <gtk/gtk.h>
 #include <webkit2/webkit2.h>
 #include <stdlib.h>
+#include <string.h>
 
 extern void goVeloTabScriptMessage(int tabID, char *jsonMsg);
 extern void goVeloWebViewURIChanged(int tabID, char *uri);
 extern void goVeloWebViewTitleChanged(int tabID, char *title, char *uri);
+extern void goVeloSettingsMode(char *mode);
+extern void goVeloSettingsLang(char *lang);
+extern void goVeloSettingsSaveCheck(gboolean save);
+extern void goVeloSettingsClose(void);
+extern void goVeloSettingsCloseButton(void);
 
 static void velo_on_script_message(WebKitUserContentManager *manager,
                                    WebKitJavascriptResult *js_result,
@@ -94,9 +100,300 @@ static GtkWidget* velo_create_tab_webview(int tab_id,
     return view;
 }
 
+typedef struct {
+    GtkWidget *panel;
+    GtkWidget *title;
+    GtkWidget *mode_light;
+    GtkWidget *mode_real;
+    GtkWidget *mode_hint;
+    GtkWidget *lang_pt;
+    GtkWidget *lang_en;
+    GtkWidget *save_check;
+    GtkWidget *footer;
+    GtkWidget *label_mode;
+    GtkWidget *label_lang;
+    GtkWidget *scrolled;
+    gboolean updating;
+    int panel_height;
+} VeloSettingsPanel;
+
+static VeloSettingsPanel g_velo_settings = {0};
+
+static void velo_settings_ensure_css(void) {
+    static gboolean loaded = FALSE;
+    if (loaded) return;
+    loaded = TRUE;
+    GtkCssProvider *provider = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(provider,
+        ".velo-settings-panel { background-color: #18191c; color: #f3f4f6; border: 1px solid #2c2f36; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }\n"
+        ".velo-settings-panel label { color: #f3f4f6; }\n"
+        ".velo-settings-panel button { background-image: none; background-color: transparent; color: #f3f4f6; border: 1px solid transparent; box-shadow: none; text-shadow: none; }\n"
+        ".velo-settings-panel button:hover { background-color: #252830; border-color: #2c2f36; }\n"
+        ".velo-settings-panel button:checked { background-color: #1f2a3d; border-color: #60a5fa; color: #f3f4f6; }\n"
+        ".velo-settings-panel button:focus { outline: 2px solid #60a5fa; outline-offset: -2px; }\n"
+        ".velo-settings-title { font-weight: 600; font-size: 13px; color: #f3f4f6; }\n"
+        ".velo-settings-panel button.velo-settings-close { min-width: 24px; min-height: 24px; padding: 0; font-size: 15px; font-weight: 600; color: #f3f4f6; }\n"
+        ".velo-settings-radio { padding: 5px 8px; font-size: 12px; font-weight: 500; color: #f3f4f6; }\n"
+        ".velo-settings-check { padding: 4px 2px; font-size: 12px; color: #f3f4f6; }\n"
+        ".velo-settings-label { font-size: 11px; font-weight: 600; color: #9ca3af; }\n"
+        ".velo-settings-hint { font-size: 11px; color: #9ca3af; }\n"
+        ".velo-settings-footer-label { font-size: 10px; color: #9ca3af; }\n"
+        ".velo-settings-panel button.velo-save-btn { padding: 6px 12px; font-weight: 600; background-image: none; background-color: #2563eb; color: #ffffff; border: 1px solid #2563eb; border-radius: 6px; box-shadow: none; text-shadow: none; }\n"
+        ".velo-settings-panel button.velo-save-btn:hover { background-color: #1d4ed8; background-image: none; border-color: #1d4ed8; color: #ffffff; }\n"
+        ".velo-settings-panel button.velo-save-btn:active { background-color: #1e40af; background-image: none; border-color: #1e40af; color: #ffffff; }\n"
+        ".velo-settings-panel button.velo-save-btn:focus { outline: 2px solid #60a5fa; outline-offset: 2px; }\n"
+        ".velo-settings-panel button.velo-save-btn label { color: #ffffff; }\n"
+        ".velo-settings-panel button.velo-settings-radio:checked { background-image: none; background-color: #1f2a3d; border-color: #60a5fa; color: #f3f4f6; }\n"
+        ".velo-settings-panel button.velo-settings-radio:checked label { color: #f3f4f6; }\n"
+        ".velo-settings-panel button.velo-settings-radio:hover { background-image: none; background-color: #252830; color: #f3f4f6; }\n"
+        ".velo-settings-panel button.velo-settings-radio:focus { outline: 2px solid #60a5fa; outline-offset: -2px; }\n"
+        ".velo-settings-panel button.velo-settings-check:checked { background-image: none; color: #f3f4f6; }\n",
+        -1, NULL);
+    gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
+        GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(provider);
+}
+
+static void velo_on_settings_close(GtkButton *btn, gpointer data) {
+    (void)btn;
+    (void)data;
+    goVeloSettingsClose();
+}
+
+static void velo_on_settings_mode_light(GtkToggleButton *btn, gpointer data) {
+    (void)data;
+    if (g_velo_settings.updating) return;
+    if (gtk_toggle_button_get_active(btn)) goVeloSettingsMode("light");
+}
+
+static void velo_on_settings_mode_real(GtkToggleButton *btn, gpointer data) {
+    (void)data;
+    if (g_velo_settings.updating) return;
+    if (gtk_toggle_button_get_active(btn)) goVeloSettingsMode("real");
+}
+
+static void velo_on_settings_lang_pt(GtkToggleButton *btn, gpointer data) {
+    (void)data;
+    if (g_velo_settings.updating) return;
+    if (gtk_toggle_button_get_active(btn)) goVeloSettingsLang("pt");
+}
+
+static void velo_on_settings_lang_en(GtkToggleButton *btn, gpointer data) {
+    (void)data;
+    if (g_velo_settings.updating) return;
+    if (gtk_toggle_button_get_active(btn)) goVeloSettingsLang("en");
+}
+
+static void velo_on_settings_save_check(GtkToggleButton *btn, gpointer data) {
+    (void)data;
+    if (g_velo_settings.updating) return;
+    goVeloSettingsSaveCheck(gtk_toggle_button_get_active(btn));
+}
+
+static GtkWidget* velo_settings_label(const char *css_class) {
+    GtkWidget *label = gtk_label_new("");
+    gtk_style_context_add_class(gtk_widget_get_style_context(label), css_class);
+    gtk_widget_set_halign(label, GTK_ALIGN_START);
+    return label;
+}
+
+static void velo_build_settings_panel(GtkOverlay *overlay) {
+    velo_settings_ensure_css();
+    if (g_velo_settings.panel) return;
+
+    GtkWidget *panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(panel), "velo-settings-panel");
+    gtk_widget_set_size_request(panel, 320, -1);
+    gtk_widget_set_halign(panel, GTK_ALIGN_END);
+    gtk_widget_set_valign(panel, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(panel, 10);
+    gtk_widget_set_margin_bottom(panel, 6);
+    gtk_widget_set_margin_end(panel, 8);
+
+    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_margin_start(header, 12);
+    gtk_widget_set_margin_end(header, 12);
+    gtk_widget_set_margin_top(header, 10);
+    gtk_widget_set_margin_bottom(header, 4);
+    GtkWidget *title = velo_settings_label("velo-settings-title");
+    gtk_widget_set_hexpand(title, TRUE);
+    GtkWidget *close_btn = gtk_button_new_with_label("×");
+    gtk_button_set_relief(GTK_BUTTON(close_btn), GTK_RELIEF_NONE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(close_btn), "velo-settings-close");
+    g_signal_connect(close_btn, "clicked", G_CALLBACK(velo_on_settings_close), NULL);
+    gtk_box_pack_start(GTK_BOX(header), title, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(header), close_btn, FALSE, FALSE, 0);
+
+    GtkWidget *scrolled = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolled), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(scrolled), GTK_SHADOW_NONE);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scrolled), TRUE);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scrolled), FALSE);
+    gtk_widget_set_vexpand(scrolled, FALSE);
+    gtk_widget_set_hexpand(scrolled, TRUE);
+
+    GtkWidget *body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(body, 12);
+    gtk_widget_set_margin_end(body, 12);
+    gtk_widget_set_margin_top(body, 6);
+    gtk_widget_set_margin_bottom(body, 14);
+
+    GtkWidget *label_mode = velo_settings_label("velo-settings-label");
+    GtkWidget *mode_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_box_set_homogeneous(GTK_BOX(mode_row), TRUE);
+    GtkWidget *mode_light = gtk_radio_button_new(NULL);
+    gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(mode_light), FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(mode_light), "velo-settings-radio");
+    gtk_button_set_label(GTK_BUTTON(mode_light), "Leve");
+    GtkWidget *mode_real = gtk_radio_button_new_from_widget(GTK_RADIO_BUTTON(mode_light));
+    gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(mode_real), FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(mode_real), "velo-settings-radio");
+    gtk_button_set_label(GTK_BUTTON(mode_real), "Real");
+    g_signal_connect(mode_light, "toggled", G_CALLBACK(velo_on_settings_mode_light), NULL);
+    g_signal_connect(mode_real, "toggled", G_CALLBACK(velo_on_settings_mode_real), NULL);
+    gtk_box_pack_start(GTK_BOX(mode_row), mode_light, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(mode_row), mode_real, TRUE, TRUE, 0);
+
+    GtkWidget *hint = gtk_label_new("");
+    gtk_label_set_line_wrap(GTK_LABEL(hint), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(hint), 0.0f);
+    gtk_label_set_max_width_chars(GTK_LABEL(hint), 36);
+    gtk_style_context_add_class(gtk_widget_get_style_context(hint), "velo-settings-hint");
+    gtk_widget_set_halign(hint, GTK_ALIGN_START);
+
+    GtkWidget *label_lang = velo_settings_label("velo-settings-label");
+    GtkWidget *lang_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_box_set_homogeneous(GTK_BOX(lang_row), TRUE);
+    GtkWidget *lang_pt = gtk_radio_button_new(NULL);
+    gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(lang_pt), FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(lang_pt), "velo-settings-radio");
+    gtk_button_set_label(GTK_BUTTON(lang_pt), "Português (PT)");
+    GtkWidget *lang_en = gtk_radio_button_new_from_widget(GTK_RADIO_BUTTON(lang_pt));
+    gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(lang_en), FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(lang_en), "velo-settings-radio");
+    gtk_button_set_label(GTK_BUTTON(lang_en), "English (EN)");
+    g_signal_connect(lang_pt, "toggled", G_CALLBACK(velo_on_settings_lang_pt), NULL);
+    g_signal_connect(lang_en, "toggled", G_CALLBACK(velo_on_settings_lang_en), NULL);
+    gtk_box_pack_start(GTK_BOX(lang_row), lang_pt, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(lang_row), lang_en, TRUE, TRUE, 0);
+
+    GtkWidget *save_check = gtk_check_button_new_with_label("Incluir persistência JSON ao guardar");
+    gtk_style_context_add_class(gtk_widget_get_style_context(save_check), "velo-settings-check");
+    g_signal_connect(save_check, "toggled", G_CALLBACK(velo_on_settings_save_check), NULL);
+
+    gtk_box_pack_start(GTK_BOX(body), label_mode, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(body), mode_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(body), hint, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(body), label_lang, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(body), lang_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(body), save_check, FALSE, FALSE, 0);
+    gtk_container_add(GTK_CONTAINER(scrolled), body);
+
+    GtkWidget *footer_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_margin_start(footer_box, 12);
+    gtk_widget_set_margin_end(footer_box, 12);
+    gtk_widget_set_margin_top(footer_box, 2);
+    gtk_widget_set_margin_bottom(footer_box, 6);
+    GtkWidget *footer_label = velo_settings_label("velo-settings-footer-label");
+    gtk_widget_set_halign(footer_label, GTK_ALIGN_CENTER);
+    gtk_box_pack_start(GTK_BOX(footer_box), footer_label, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(panel), header, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(panel), scrolled, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(panel), footer_box, FALSE, FALSE, 0);
+
+    gtk_overlay_add_overlay(overlay, panel);
+
+    g_velo_settings.panel = panel;
+    g_velo_settings.title = title;
+    g_velo_settings.mode_light = mode_light;
+    g_velo_settings.mode_real = mode_real;
+    g_velo_settings.mode_hint = hint;
+    g_velo_settings.lang_pt = lang_pt;
+    g_velo_settings.lang_en = lang_en;
+    g_velo_settings.save_check = save_check;
+    g_velo_settings.footer = footer_label;
+    g_velo_settings.label_mode = label_mode;
+    g_velo_settings.label_lang = label_lang;
+    g_velo_settings.scrolled = scrolled;
+
+    gtk_widget_show_all(panel);
+    gtk_widget_hide(panel);
+}
+
+// Caps the scrollable settings body to the overlay height so the panel
+// shrink-wraps to its content and can never be clipped outside the window.
+static void velo_on_overlay_allocate(GtkWidget *overlay, GdkRectangle *allocation, gpointer data) {
+    (void)overlay;
+    (void)data;
+    if (!g_velo_settings.scrolled) return;
+    int avail = allocation->height - 12 - 90;
+    if (avail < 80) {
+        avail = allocation->height > 0 ? allocation->height - 12 - 90 : 80;
+    }
+    if (avail < 80) {
+        avail = 80;
+    }
+    if (avail != g_velo_settings.panel_height) {
+        g_velo_settings.panel_height = avail;
+        gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(g_velo_settings.scrolled), avail);
+    }
+}
+
+static void velo_settings_set_texts(const char *title,
+                                    const char *label_mode,
+                                    const char *mode_light,
+                                    const char *mode_real,
+                                    const char *hint,
+                                    const char *label_lang,
+                                    const char *lang_pt,
+                                    const char *lang_en,
+                                    const char *save_label,
+                                    const char *save_btn,
+                                    const char *footer) {
+    if (!g_velo_settings.panel) return;
+    g_velo_settings.updating = TRUE;
+    gtk_label_set_text(GTK_LABEL(g_velo_settings.title), title);
+    gtk_label_set_text(GTK_LABEL(g_velo_settings.mode_hint), hint);
+    gtk_button_set_label(GTK_BUTTON(g_velo_settings.mode_light), mode_light);
+    gtk_button_set_label(GTK_BUTTON(g_velo_settings.mode_real), mode_real);
+    gtk_button_set_label(GTK_BUTTON(g_velo_settings.lang_pt), lang_pt);
+    gtk_button_set_label(GTK_BUTTON(g_velo_settings.lang_en), lang_en);
+    gtk_button_set_label(GTK_BUTTON(g_velo_settings.save_check), save_label);
+    (void)save_btn;
+    gtk_label_set_text(GTK_LABEL(g_velo_settings.footer), footer);
+    gtk_label_set_text(GTK_LABEL(g_velo_settings.label_mode), label_mode);
+    gtk_label_set_text(GTK_LABEL(g_velo_settings.label_lang), label_lang);
+    g_velo_settings.updating = FALSE;
+}
+
+static void velo_settings_set_state(const char *mode, const char *lang, gboolean save) {
+    if (!g_velo_settings.panel) return;
+    g_velo_settings.updating = TRUE;
+    if (mode && strcmp(mode, "real") == 0) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_velo_settings.mode_real), TRUE);
+    } else {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_velo_settings.mode_light), TRUE);
+    }
+    if (lang && strcmp(lang, "en") == 0) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_velo_settings.lang_en), TRUE);
+    } else {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_velo_settings.lang_pt), TRUE);
+    }
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(g_velo_settings.save_check), save ? TRUE : FALSE);
+    g_velo_settings.updating = FALSE;
+}
+
+static void velo_settings_show(gboolean visible) {
+    if (!g_velo_settings.panel) return;
+    gtk_widget_set_visible(g_velo_settings.panel, visible);
+}
+
 // velo_ensure_layout wraps the primary webview_go widget inside a vertical GtkBox:
 //   [0] chrome_view (fixed height topbar + tabs, never overlapped by YouTube/SPAs)
 //   [1] GtkStack    (flex-expanding viewport holding primary or per-tab WebKitWebViews)
+// The GtkBox sits inside a GtkOverlay so the native Settings drawer floats above
+// the page without changing the chrome height or pushing content down.
 // Using native GTK3 containers avoids iframe restrictions (X-Frame-Options/CSP) on YouTube.
 static void velo_ensure_layout(GtkWindow *window,
                                const char *chrome_bridge_js,
@@ -108,7 +405,7 @@ static void velo_ensure_layout(GtkWindow *window,
                                GtkWidget **out_stack,
                                GtkWidget **out_primary) {
     GtkWidget *child = gtk_bin_get_child(GTK_BIN(window));
-    if (!child || GTK_IS_BOX(child)) {
+    if (!child || GTK_IS_OVERLAY(child) || GTK_IS_BOX(child)) {
         return;
     }
 
@@ -133,7 +430,12 @@ static void velo_ensure_layout(GtkWindow *window,
 
     gtk_box_pack_start(GTK_BOX(vbox), chrome, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(vbox), stack, TRUE, TRUE, 0);
-    gtk_container_add(GTK_CONTAINER(window), vbox);
+
+    GtkWidget *overlay = gtk_overlay_new();
+    gtk_container_add(GTK_CONTAINER(overlay), vbox);
+    velo_build_settings_panel(GTK_OVERLAY(overlay));
+    g_signal_connect(overlay, "size-allocate", G_CALLBACK(velo_on_overlay_allocate), NULL);
+    gtk_container_add(GTK_CONTAINER(window), overlay);
 
     if (chrome_html && chrome_html[0] != '\0') {
         webkit_web_view_load_html(WEBKIT_WEB_VIEW(chrome), chrome_html, "velo://chrome/");
@@ -143,6 +445,7 @@ static void velo_ensure_layout(GtkWindow *window,
     gtk_widget_show(child);
     gtk_widget_show(stack);
     gtk_widget_show(vbox);
+    gtk_widget_show(overlay);
 
     if (out_chrome) *out_chrome = chrome;
     if (out_stack) *out_stack = stack;
@@ -245,6 +548,85 @@ func goVeloWebViewURIChanged(tabID C.int, uri *C.char) {
 	owner.handleNativeURIChange(int(tabID), rawURI)
 }
 
+func currentLinuxOwner() *LinuxBackend {
+	linuxBackendMu.RLock()
+	owner := activeLinuxOwner
+	linuxBackendMu.RUnlock()
+	return owner
+}
+
+func cBool(v bool) C.gboolean {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+//export goVeloSettingsMode
+func goVeloSettingsMode(mode *C.char) {
+	owner := currentLinuxOwner()
+	if owner == nil || mode == nil {
+		return
+	}
+	m := NormalizeTabMode(C.GoString(mode))
+	owner.mu.Lock()
+	owner.panelMode = m
+	lang := owner.panelLang
+	save := owner.panelSave
+	owner.mu.Unlock()
+	owner.sendSettingsMessage("veloSetSettings", m, lang, save)
+}
+
+//export goVeloSettingsLang
+func goVeloSettingsLang(lang *C.char) {
+	owner := currentLinuxOwner()
+	if owner == nil || lang == nil {
+		return
+	}
+	l := NormalizeLanguage(C.GoString(lang))
+	owner.mu.Lock()
+	owner.panelLang = l
+	mode := owner.panelMode
+	save := owner.panelSave
+	owner.mu.Unlock()
+	owner.sendSettingsMessage("veloSetSettings", mode, l, save)
+}
+
+//export goVeloSettingsSaveCheck
+func goVeloSettingsSaveCheck(save C.gboolean) {
+	owner := currentLinuxOwner()
+	if owner == nil {
+		return
+	}
+	v := save != 0
+	owner.mu.Lock()
+	owner.panelSave = v
+	mode := owner.panelMode
+	lang := owner.panelLang
+	owner.mu.Unlock()
+	owner.sendSettingsMessage("veloSetSettings", mode, lang, v)
+}
+
+//export goVeloSettingsClose
+func goVeloSettingsClose() {
+	owner := currentLinuxOwner()
+	if owner == nil {
+		return
+	}
+	owner.sendSettingsMessage("veloSetSettingsOpen", false)
+}
+
+//export goVeloSettingsCloseButton
+func goVeloSettingsCloseButton() {
+	owner := currentLinuxOwner()
+	if owner == nil {
+		return
+	}
+	// The footer button only closes the panel; each change already persisted
+	// through SetSettings when it was made.
+	owner.sendSettingsMessage("veloSetSettingsOpen", false)
+}
+
 //export goVeloWebViewTitleChanged
 func goVeloWebViewTitleChanged(tabID C.int, title *C.char, uri *C.char) {
 	rawTitle := ""
@@ -286,6 +668,9 @@ type LinuxBackend struct {
 	chromeHTML    string
 	chromeJS      string
 	chromeHeight  int
+	panelMode     string
+	panelLang     string
+	panelSave     bool
 }
 
 // NewTabBackend creates the Linux GTK3 backend supporting both Light and Real modes
@@ -429,6 +814,7 @@ func (b *LinuxBackend) ActivateTab(tab *Tab, reloadIfNeeded bool) {
 	if tab == nil {
 		return
 	}
+	tabURL := tab.URL
 	if b.Mode() != TabModeReal {
 		b.mu.Lock()
 		b.primaryTabID = tab.ID
@@ -437,7 +823,9 @@ func (b *LinuxBackend) ActivateTab(tab *Tab, reloadIfNeeded bool) {
 		b.w.Dispatch(func() {
 			b.showPrimary()
 			if reloadIfNeeded {
-				b.w.Navigate(tab.URL)
+				if !isBlankURL(tabURL) {
+					b.w.Navigate(tabURL)
+				}
 			}
 		})
 		return
@@ -622,7 +1010,132 @@ func (b *LinuxBackend) SetChromeHeight(height int) {
 	})
 }
 
+type settingsPanelTexts struct {
+	title, labelMode, modeLight, modeReal string
+	hintLight, hintReal                  string
+	labelLang, langPT, langEN            string
+	saveLabel, saveButton, footer        string
+}
+
+func settingsPanelTextsFor(lang string) settingsPanelTexts {
+	if NormalizeLanguage(lang) == LangEN {
+		return settingsPanelTexts{
+			title:      "Settings",
+			labelMode:  "Tab Mode",
+			modeLight:  "Light",
+			modeReal:   "Real",
+			hintLight:  "Single shared WebView with in-memory tabs and scroll restore. Minimal RAM usage.",
+			hintReal:   "Independent WebKitWebView per tab (GtkStack): keeps DOM, JS, videos, forms, and scroll alive.",
+			labelLang:  "Language",
+			langPT:     "Português (PT)",
+			langEN:     "English (EN)",
+			            saveLabel:  "Include JSON persistence when saving",
+            saveButton: "Close",
+			footer:     "No telemetry · In-memory history only",
+		}
+	}
+	return settingsPanelTexts{
+		title:      "Definições",
+		labelMode:  "Modo de separadores",
+		modeLight:  "Leve",
+		modeReal:   "Real",
+		hintLight:  "Uma única WebView partilhada com separadores em memória e restauro de scroll. Consumo mínimo de RAM.",
+		hintReal:   "WebKitWebView independente por separador (GtkStack): preserva DOM, JS, vídeos, formulários e scroll vivos.",
+		labelLang:  "Idioma",
+		langPT:     "Português (PT)",
+		langEN:     "English (EN)",
+		saveLabel:  "Incluir persistência JSON ao guardar",
+		saveButton: "Fechar",
+		footer:     "Sem telemetria · Histórico apenas em memória",
+	}
+}
+
+// SetSettingsPanel shows or hides the native GtkOverlay Settings drawer and syncs
+// its labels, selections, and PT/EN translations. It never resizes the chrome.
+func (b *LinuxBackend) SetSettingsPanel(open bool, lang string, mode string, save bool) {
+	lang = NormalizeLanguage(lang)
+	mode = NormalizeTabMode(mode)
+	b.mu.Lock()
+	b.panelLang = lang
+	b.panelMode = mode
+	b.panelSave = save
+	b.mu.Unlock()
+
+	t := settingsPanelTextsFor(lang)
+	hint := t.hintLight
+	if mode == TabModeReal {
+		hint = t.hintReal
+	}
+
+	// All GTK widget updates must run on the GTK/WebKit main thread.
+	b.w.Dispatch(func() {
+		cTitle := C.CString(t.title)
+		cLabelMode := C.CString(t.labelMode)
+		cModeLight := C.CString(t.modeLight)
+		cModeReal := C.CString(t.modeReal)
+		cHint := C.CString(hint)
+		cLabelLang := C.CString(t.labelLang)
+		cLangPT := C.CString(t.langPT)
+		cLangEN := C.CString(t.langEN)
+		cSaveLabel := C.CString(t.saveLabel)
+		cSaveBtn := C.CString(t.saveButton)
+		cFooter := C.CString(t.footer)
+		defer C.free(unsafe.Pointer(cTitle))
+		defer C.free(unsafe.Pointer(cLabelMode))
+		defer C.free(unsafe.Pointer(cModeLight))
+		defer C.free(unsafe.Pointer(cModeReal))
+		defer C.free(unsafe.Pointer(cHint))
+		defer C.free(unsafe.Pointer(cLabelLang))
+		defer C.free(unsafe.Pointer(cLangPT))
+		defer C.free(unsafe.Pointer(cLangEN))
+		defer C.free(unsafe.Pointer(cSaveLabel))
+		defer C.free(unsafe.Pointer(cSaveBtn))
+		defer C.free(unsafe.Pointer(cFooter))
+		cMode := C.CString(mode)
+		cLang := C.CString(lang)
+		defer C.free(unsafe.Pointer(cMode))
+		defer C.free(unsafe.Pointer(cLang))
+
+		C.velo_settings_set_texts(cTitle, cLabelMode, cModeLight, cModeReal, cHint,
+			cLabelLang, cLangPT, cLangEN, cSaveLabel, cSaveBtn, cFooter)
+		C.velo_settings_set_state(cMode, cLang, cBool(save))
+		C.velo_settings_show(cBool(open))
+
+		// Sync the JS chrome state without notifying Go again (loop guard).
+		js := fmt.Sprintf("if (window.__veloApplyNativeSettings) window.__veloApplyNativeSettings(%t);", open)
+		b.mu.Lock()
+		chrome := b.chromeView
+		b.mu.Unlock()
+		if chrome == nil {
+			b.w.Eval(js)
+		} else {
+			cJS := C.CString(js)
+			defer C.free(unsafe.Pointer(cJS))
+			C.velo_view_eval_js(chrome, cJS)
+		}
+	})
+}
+
+func (b *LinuxBackend) sendSettingsMessage(method string, args ...interface{}) {
+	if b.handler == nil {
+		return
+	}
+	b.mu.Lock()
+	tabID := b.activeTabID
+	b.mu.Unlock()
+	payload, err := json.Marshal(args)
+	if err != nil {
+		return
+	}
+	// Chrome-originated messages use tabID 0, which prevents tab switching from
+	// issuing a second navigation to the shared WebView.
+	_, _ = b.handler(tabID, method, string(payload))
+}
+
 func (b *LinuxBackend) SetTitle(title string) {
+	if b.w == nil {
+		return
+	}
 	b.w.Dispatch(func() {
 		b.w.SetTitle(title)
 	})
@@ -630,6 +1143,10 @@ func (b *LinuxBackend) SetTitle(title string) {
 
 func (b *LinuxBackend) Dispatch(fn func()) {
 	b.w.Dispatch(fn)
+}
+
+func (b *LinuxBackend) DispatchAsync(fn func()) {
+	go b.w.Dispatch(fn)
 }
 
 func (b *LinuxBackend) ReleaseExtra() {
