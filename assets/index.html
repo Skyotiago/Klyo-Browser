@@ -115,6 +115,48 @@
       display: none;
     }
 
+    .velo-tabscroll {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 24px;
+      margin-bottom: 1px;
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--velo-muted);
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      opacity: 0.75;
+      transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+    }
+
+    .velo-tabscroll:hover:not(:disabled) {
+      background: var(--velo-hover);
+      color: var(--velo-text);
+      opacity: 1;
+    }
+
+    .velo-tabscroll:active:not(:disabled) {
+      background: var(--velo-active);
+    }
+
+    .velo-tabscroll:disabled {
+      opacity: 0.3;
+      cursor: default;
+      pointer-events: none;
+    }
+
+    .velo-tabscroll:focus-visible {
+      outline: 2px solid var(--velo-accent);
+      outline-offset: -1px;
+    }
+
     .velo-tab {
       position: relative;
       display: inline-flex;
@@ -362,12 +404,16 @@
       outline-offset: -1px;
     }
 
-    .velo-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--velo-accent);
-      opacity: 0.85;
+    #velo-home svg {
+      width: 14px;
+      height: 14px;
+      display: block;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: none;
     }
 
     #velo-settings-backdrop {
@@ -553,7 +599,9 @@
   <div id="velo-shell">
     <div id="velo-chrome">
       <div id="velo-tabs" role="tablist" aria-label="Separadores">
+        <button id="velo-tab-scroll-left" class="velo-tabscroll" type="button" title="Mover separadores para a esquerda" aria-label="Mover separadores para a esquerda" hidden>&lt;</button>
         <div id="velo-tab-list"></div>
+        <button id="velo-tab-scroll-right" class="velo-tabscroll" type="button" title="Mover separadores para a direita" aria-label="Mover separadores para a direita" hidden>&gt;</button>
         <button id="velo-new-tab" type="button" title="Nova tab (Ctrl+T)" aria-label="Nova tab">+</button>
       </div>
 
@@ -593,8 +641,12 @@
 
         <div class="velo-actions">
           <button id="velo-home" type="button" title="Página inicial (DuckDuckGo Lite)" aria-label="Ir para página inicial">
-            <span class="velo-dot" aria-hidden="true"></span>
-            <span>Velo</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 10.5 12 3l9 7.5"></path>
+              <path d="M5 9.5V21h14V9.5"></path>
+              <path d="M9.5 21v-6h5v6"></path>
+            </svg>
+            <span>HOME</span>
           </button>
           <button id="velo-settings-btn" class="velo-btn" type="button" title="Definições" aria-label="Definições" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true">

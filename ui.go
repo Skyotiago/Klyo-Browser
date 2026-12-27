@@ -6,11 +6,25 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
+	"time"
 
 	webview "github.com/webview/webview_go"
 )
+
+var veloDebugMu sync.Mutex
+
+// veloDbg writes diagnostic lines to stderr with a fixed prefix and timestamp.
+// It is shared by ui.go and backend_linux.go and stays a no-op on other files.
+func veloDbg(format string, args ...interface{}) {
+	ts := time.Now().Format("2006-01-02T15:04:05.000")
+	line := fmt.Sprintf(format, args...)
+	veloDebugMu.Lock()
+	fmt.Fprintf(os.Stderr, "[VELO-DBG] %s %s\n", ts, line)
+	veloDebugMu.Unlock()
+}
 
 //go:embed assets/index.html
 var embeddedIndexHTML string
@@ -210,17 +224,53 @@ func (u *UI) SetSettings(tabMode string, language string, saveSettings bool) Nav
 
 	u.mu.Lock()
 	prevMode := u.cfg.TabMode
+	prevLang := u.cfg.Language
+	prevSave := u.cfg.SaveSettings
+	backend := u.backend
+	u.mu.Unlock()
+
+	// Switching Real -> Light must warn first and keep the active tab untouched.
+	if prevMode == TabModeReal && mode == TabModeLight {
+		if confirmer, ok := backend.(interface{ ConfirmRealToLight(string) bool }); ok {
+			if !confirmer.ConfirmRealToLight(lang) {
+				u.syncSettingsPanel(prevLang, prevMode, prevSave)
+				state := u.NavState()
+				u.syncUIState(state)
+				return state
+			}
+		}
+	}
+
+	u.mu.Lock()
 	u.cfg.TabMode = mode
 	u.cfg.Language = lang
 	u.cfg.SaveSettings = saveSettings
 	cfgCopy := u.cfg
-	backend := u.backend
+	backend = u.backend
 	active := u.ensureActiveTabLocked()
+	activeID := active.ID
+	tabs := append([]*Tab(nil), u.tabs.tabs...)
+	activeIdx := u.tabs.active
 	u.mu.Unlock()
 
 	_ = ApplySettingsPersistence(cfgCopy)
 
 	if prevMode != mode {
+		veloDbg("ui: SetSettings mode=%s->%s lang=%s activeTab=%d", prevMode, mode, lang, activeID)
+		if prevMode == TabModeReal && mode == TabModeLight {
+			// Reload only the tabs whose index differs from the active tab index.
+			// The active tab is explicitly ignored and never refreshed here.
+			for i, tab := range tabs {
+				if tab == nil || i == activeIdx || tab.ID == activeID {
+					continue
+				}
+				target := tab.URL
+				if isBlankURL(target) {
+					target = cfgCopy.HomeURL
+				}
+				backend.Reload(tab.ID, target)
+			}
+		}
 		if setter, ok := backend.(interface{ SetMode(string) }); ok {
 			if mode == TabModeLight {
 				backend.ReleaseExtra()
@@ -231,7 +281,8 @@ func (u *UI) SetSettings(tabMode string, language string, saveSettings bool) Nav
 					binder.BindExistingTab(active)
 				}
 			} else {
-				backend.ActivateTab(active, true)
+				// Do not navigate/reload the active tab when switching to Light.
+				backend.ActivateTab(active, false)
 			}
 		} else {
 			backend.ReleaseExtra()
@@ -240,7 +291,7 @@ func (u *UI) SetSettings(tabMode string, language string, saveSettings bool) Nav
 			u.mu.Lock()
 			u.backend = next
 			u.mu.Unlock()
-			next.ActivateTab(active, true)
+			next.ActivateTab(active, mode == TabModeReal)
 		}
 
 		u.mu.Lock()
@@ -281,7 +332,9 @@ func (u *UI) NewTab() NavState {
 	backend := u.backend
 	u.mu.Unlock()
 
-	backend.EnsureTab(tab)
+	veloDbg("ui: NewTab tab=%d url=%s", tab.ID, target)
+	// ActivateTab ensures the Real-mode view itself; calling EnsureTab here too
+	// would queue a duplicate LoadUri for the new tab.
 	backend.ActivateTab(tab, true)
 	u.syncUIStateWithForce(state, true)
 	u.setWindowTitle(title)
@@ -318,9 +371,11 @@ func (u *UI) CloseTab(id int) NavState {
 	backend := u.backend
 	u.mu.Unlock()
 
+	veloDbg("ui: CloseTab tab=%d", targetID)
 	backend.CloseTab(targetID)
 	if needSwitch {
-		backend.EnsureTab(active)
+		// ActivateTab ensures the Real-mode view itself; a separate EnsureTab
+		// call would queue a duplicate LoadUri for the replacement tab.
 		backend.ActivateTab(active, true)
 		u.setWindowTitle(title)
 	}
@@ -500,6 +555,7 @@ func (u *UI) navigateTab(tabID int, raw string) NavState {
 	targetTabID := tab.ID
 	u.mu.Unlock()
 
+	veloDbg("ui: Navigate tab=%d url=%s", targetTabID, target)
 	backend.Navigate(targetTabID, target)
 	u.syncUIState(state)
 	u.setWindowTitle(title)
@@ -605,6 +661,7 @@ func (u *UI) Reload() NavState {
 	tabID := tab.ID
 	u.mu.Unlock()
 
+	veloDbg("ui: Reload tab=%d url=%s", tabID, state.URL)
 	backend.Reload(tabID, state.URL)
 	u.syncUIState(state)
 	return state
@@ -646,8 +703,11 @@ func (u *UI) RecordURL(pageURL string) NavState {
 	state := u.navStateLocked()
 	u.mu.Unlock()
 
+	// Always reassert the active tab URL on the topbar, even for ignored late events.
 	if !ignored {
 		u.syncUIState(state)
+	} else {
+		u.syncUIStateWithForce(state, true)
 	}
 	return state
 }
@@ -673,6 +733,9 @@ func (u *UI) recordURLForTab(tabID int, pageURL string) NavState {
 
 	if !ignored {
 		u.syncUIStateWithForce(state, isActive)
+	} else if isActive {
+		// Late events from the previous page must not leave the old URL in the topbar.
+		u.syncUIStateWithForce(state, true)
 	}
 	return tabState
 }
@@ -709,10 +772,12 @@ func (u *UI) updateTitleForTab(tabID int, pageTitle, pageURL string) NavState {
 	}
 
 	isActive := u.tabs.Active() != nil && u.tabs.Active().ID == tab.ID
+	prevURL := tab.URL
 	ignoredOutgoing := false
 	if !isBlankURL(trimmedURL) {
 		ignoredOutgoing = u.recordURLLocked(tab, trimmedURL, isActive)
 	}
+	urlChanged := prevURL != tab.URL
 	if !ignoredOutgoing {
 		tab.SetTitle(pageTitle, tab.URL)
 	}
@@ -723,7 +788,11 @@ func (u *UI) updateTitleForTab(tabID int, pageTitle, pageURL string) NavState {
 
 	if isActive {
 		u.setWindowTitle(title)
-		u.syncUIStateKeepURL(state)
+		if urlChanged || ignoredOutgoing {
+			u.syncUIStateWithForce(state, true)
+		} else {
+			u.syncUIStateKeepURL(state)
+		}
 		return state
 	}
 	// Background tab title changed: refresh only the tab strip.
@@ -1141,7 +1210,8 @@ func buildChromeScript(cfg Config) string {
       langLabel: "Idioma",
       saveLabel: "Incluir persistência JSON ao guardar",
       saveChanges: "Fechar",
-      footer: "Sem telemetria · Histórico apenas em memória"
+      footer: "Sem telemetria · Histórico apenas em memória",
+      realToLightWarning: "As outras tabs abertas serão recarregadas. A tab atualmente selecionada não será recarregada. Continuar?"
     },
     en: {
       tabsAria: "Tabs",
@@ -1169,12 +1239,13 @@ func buildChromeScript(cfg Config) string {
       langLabel: "Language",
       saveLabel: "Include JSON persistence when saving",
       saveChanges: "Close",
-      footer: "No telemetry · In-memory history only"
+      footer: "No telemetry · In-memory history only",
+      realToLightWarning: "Other open tabs will be reloaded. The currently selected tab will not be reloaded. Continue?"
     }
   };
 
   let inputEl, backBtn, forwardBtn, reloadBtn, homeBtn, newTabBtn, tabsEl;
-  let tabListEl, settingsBtn, settingsModal, settingsBackdrop, settingsCloseBtn;
+  let tabListEl, tabScrollLeftBtn, tabScrollRightBtn, settingsBtn, settingsModal, settingsBackdrop, settingsCloseBtn;
   let settingsTitleEl, tabModeLabelEl, modeLightBtn, modeRealBtn, modeHintEl;
   let langLabelEl, langPtBtn, langEnBtn, saveLabelEl, saveSettingsCheckbox, footerEl;
   let closeSettingsBtn, nativeSettings = false, lastNativeSettingsOpen = false;
@@ -1305,11 +1376,69 @@ func buildChromeScript(cfg Config) string {
   }
 
   function updateSettings(tabMode, lang, saveSettings) {
+    const nextMode = tabMode === "real" ? "real" : "light";
+    if (nextMode === "light" && currentTabMode === "real" && !nativeSettings) {
+      if (typeof window.confirm === "function" && !window.confirm(t("realToLightWarning"))) {
+        return;
+      }
+    }
     applySettingsUI(tabMode, lang, saveSettings);
     if (typeof window.veloSetSettings !== "function") return;
     Promise.resolve(window.veloSetSettings(currentTabMode, currentLang, currentSaveSettings)).then(function (state) {
       setNavState(state, false);
     }).catch(function () {});
+  }
+
+  function scrollTabsTo(left, smooth) {
+    if (!tabListEl) return;
+    const max = Math.max(0, tabListEl.scrollWidth - tabListEl.clientWidth);
+    const target = Math.max(0, Math.min(max, Math.round(left)));
+    if (smooth && typeof tabListEl.scrollTo === "function") {
+      try {
+        tabListEl.scrollTo({ left: target, behavior: "smooth" });
+        updateTabScrollButtons();
+        return;
+      } catch (err) {}
+    }
+    tabListEl.scrollLeft = target;
+    updateTabScrollButtons();
+  }
+
+  function scrollTabIntoView(el, smooth) {
+    if (!tabListEl || !el) return;
+    const listRect = tabListEl.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    let target = tabListEl.scrollLeft;
+    if (elRect.left < listRect.left) {
+      target = tabListEl.scrollLeft - (listRect.left - elRect.left) - 4;
+    } else if (elRect.right > listRect.right) {
+      target = tabListEl.scrollLeft + (elRect.right - listRect.right) + 4;
+    } else {
+      return;
+    }
+    scrollTabsTo(target, smooth);
+  }
+
+  function scrollTabsByStep(dir) {
+    if (!tabListEl) return;
+    const visible = Math.round(tabListEl.clientWidth * 0.8);
+    const step = Math.min(240, Math.max(180, visible));
+    scrollTabsTo(tabListEl.scrollLeft + dir * step, true);
+  }
+
+  function updateTabScrollButtons() {
+    if (!tabListEl) return;
+    const max = Math.max(0, tabListEl.scrollWidth - tabListEl.clientWidth);
+    const overflow = max > 1;
+    const left = Math.round(tabListEl.scrollLeft);
+    if (tabScrollLeftBtn) {
+      tabScrollLeftBtn.hidden = !overflow;
+      tabScrollLeftBtn.disabled = !overflow || left <= 1;
+    }
+    if (tabScrollRightBtn) {
+      tabScrollRightBtn.hidden = !overflow;
+      tabScrollRightBtn.disabled = !overflow || left >= max - 1;
+    }
   }
 
   function renderTabs(tabs) {
@@ -1382,12 +1511,17 @@ func buildChromeScript(cfg Config) string {
 
     tabListEl.scrollLeft = prevScrollLeft;
     lastRenderedActiveId = activeTabId;
-    if (activeEl && activeTabId !== prevActiveId && typeof activeEl.scrollIntoView === "function") {
-      activeEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (activeEl && activeTabId !== prevActiveId) {
+      scrollTabIntoView(activeEl, true);
     } else if (keepScroll && typeof window.requestAnimationFrame === "function") {
       window.requestAnimationFrame(function () {
         if (activeTabId === prevActiveId) tabListEl.scrollLeft = prevScrollLeft;
+        updateTabScrollButtons();
       });
+    }
+    updateTabScrollButtons();
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(updateTabScrollButtons);
     }
   }
 
@@ -1427,6 +1561,7 @@ func buildChromeScript(cfg Config) string {
 
   function setNavState(state, forceURL) {
     if (!state || typeof state !== "object") return;
+    const previousKnownURL = lastKnownURL;
     lastNavState = state;
     if (typeof state.activeTabId === "number") activeTabId = state.activeTabId;
     if (Array.isArray(state.tabs)) {
@@ -1448,7 +1583,8 @@ func buildChromeScript(cfg Config) string {
     }
     if (Array.isArray(state.tabs)) renderTabs(state.tabs);
     if (!isBlank(state.url)) {
-      setAddressBar(state.url, forceURL);
+      const urlChanged = state.url !== previousKnownURL;
+      setAddressBar(state.url, forceURL || urlChanged);
     } else if (forceURL) {
       setAddressBar(lastKnownURL, true);
     }
@@ -1533,7 +1669,12 @@ func buildChromeScript(cfg Config) string {
       style.id = "velo-tabstrip-layout-fix";
       style.textContent = [
         "#velo-tabs { display: flex !important; align-items: flex-end !important; justify-content: flex-start !important; gap: 0 !important; width: 100%% !important; height: 30px !important; padding: 4px 8px 0 8px !important; background: var(--velo-tabstrip-bg) !important; border-bottom: 1px solid var(--velo-border) !important; overflow: hidden !important; box-sizing: border-box !important; }",
-        "#velo-tab-list { display: inline-flex !important; align-items: flex-end !important; gap: 2px !important; flex: 0 1 auto !important; width: fit-content !important; max-width: calc(100%% - 32px) !important; min-width: 0 !important; margin: 0 !important; overflow-x: auto !important; overflow-y: hidden !important; scrollbar-width: none !important; }",
+        "#velo-tab-list { display: inline-flex !important; align-items: flex-end !important; gap: 2px !important; flex: 0 1 auto !important; width: fit-content !important; max-width: none !important; min-width: 0 !important; margin: 0 !important; overflow-x: auto !important; overflow-y: hidden !important; scrollbar-width: none !important; }",
+        ".velo-tabscroll { flex: 0 0 auto !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; width: 20px !important; height: 24px !important; margin: 0 1px 1px 1px !important; padding: 0 !important; border: 0 !important; border-radius: 5px !important; background: transparent !important; color: var(--velo-muted) !important; font-family: inherit !important; font-size: 12px !important; line-height: 1 !important; cursor: pointer !important; opacity: 0.75 !important; transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease !important; }",
+        ".velo-tabscroll:hover:not(:disabled) { background: var(--velo-hover) !important; color: var(--velo-text) !important; opacity: 1 !important; }",
+        ".velo-tabscroll:active:not(:disabled) { background: var(--velo-active) !important; }",
+        ".velo-tabscroll:disabled { opacity: 0.3 !important; cursor: default !important; pointer-events: none !important; }",
+        ".velo-tabscroll[hidden] { display: none !important; }",
         "#velo-tab-list::-webkit-scrollbar { display: none !important; }",
         ".velo-tab { flex: 0 0 150px !important; width: 150px !important; min-width: 150px !important; max-width: 150px !important; margin-right: 0 !important; }",
         ".velo-tab-title { flex: 1 1 auto !important; min-width: 0 !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }",
@@ -1543,6 +1684,8 @@ func buildChromeScript(cfg Config) string {
     }
     tabsEl = document.getElementById("velo-tabs");
     tabListEl = document.getElementById("velo-tab-list");
+    tabScrollLeftBtn = document.getElementById("velo-tab-scroll-left");
+    tabScrollRightBtn = document.getElementById("velo-tab-scroll-right");
     newTabBtn = document.getElementById("velo-new-tab");
     function handleTabWheel(e) {
       if (!tabListEl || tabListEl.scrollWidth <= tabListEl.clientWidth) return;
@@ -1556,6 +1699,11 @@ func buildChromeScript(cfg Config) string {
       if (tabListEl.scrollLeft !== before) e.preventDefault();
     }
     if (tabsEl) tabsEl.addEventListener("wheel", handleTabWheel, { passive: false });
+    if (tabListEl) tabListEl.addEventListener("scroll", updateTabScrollButtons, { passive: true });
+    if (tabScrollLeftBtn) tabScrollLeftBtn.addEventListener("click", function () { scrollTabsByStep(-1); });
+    if (tabScrollRightBtn) tabScrollRightBtn.addEventListener("click", function () { scrollTabsByStep(1); });
+    window.addEventListener("resize", updateTabScrollButtons);
+    updateTabScrollButtons();
     backBtn = document.getElementById("velo-back");
     forwardBtn = document.getElementById("velo-forward");
     reloadBtn = document.getElementById("velo-reload");
@@ -1625,6 +1773,8 @@ func buildChromeScript(cfg Config) string {
     }
     if (homeBtn) {
       homeBtn.addEventListener("click", function () {
+        // Show the home URL immediately, then confirm with the backend state.
+        setAddressBar(HOME_URL, true);
         if (typeof window.veloHome === "function") Promise.resolve(window.veloHome()).then(function (s) { setNavState(s, true); });
       });
     }
@@ -1635,6 +1785,12 @@ func buildChromeScript(cfg Config) string {
     }
     if (settingsCloseBtn) settingsCloseBtn.addEventListener("click", function () { setSettingsOpen(false); });
     if (settingsBackdrop) settingsBackdrop.addEventListener("click", function () { setSettingsOpen(false); });
+    document.addEventListener("mousedown", function (e) {
+      if (!settingsOpen || nativeSettings) return;
+      if (settingsModal && settingsModal.contains(e.target)) return;
+      if (settingsBtn && settingsBtn.contains(e.target)) return;
+      setSettingsOpen(false);
+    }, true);
     if (closeSettingsBtn) closeSettingsBtn.addEventListener("click", function () { setSettingsOpen(false); });
     if (modeLightBtn) modeLightBtn.addEventListener("click", function () { updateSettings("light", currentLang, currentSaveSettings); });
     if (modeRealBtn) modeRealBtn.addEventListener("click", function () { updateSettings("real", currentLang, currentSaveSettings); });
