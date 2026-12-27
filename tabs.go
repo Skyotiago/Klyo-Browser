@@ -22,6 +22,7 @@ type Tab struct {
 	History      []string
 	HistoryIndex int
 	ScrollY      int
+	simple       *SimpleHistory
 }
 
 // TabSummary is the compact tab projection sent to the toolbar UI.
@@ -77,6 +78,7 @@ func (m *TabManager) Create(initialURL string) *Tab {
 		History:      []string{initialURL},
 		HistoryIndex: 0,
 		ScrollY:      0,
+		simple:       newSimpleHistory(initialURL),
 	}
 	m.tabs = append(m.tabs, tab)
 	m.active = len(m.tabs) - 1
@@ -158,11 +160,24 @@ func (m *TabManager) Summaries() []TabSummary {
 
 // PushHistory appends target to the tab's in-memory history stack, replacing
 // the active slot if it refers to the same page (e.g. trailing slash difference).
+// Observed page transitions can later be marked as intermediate redirect hops.
 func (t *Tab) PushHistory(target string) {
+	t.pushHistory(target, false)
+}
+
+// PushUserHistory appends a deliberate navigation target. It is never marked
+// as an intermediate redirect hop.
+func (t *Tab) PushUserHistory(target string) {
+	t.pushHistory(target, true)
+}
+
+func (t *Tab) pushHistory(target string, userNav bool) {
+	h := t.ensureSimpleHistory()
 	if t.HistoryIndex >= 0 && t.HistoryIndex < len(t.History) {
 		if samePageURL(t.History[t.HistoryIndex], target) {
 			t.History[t.HistoryIndex] = target
 			t.URL = target
+			h.observe(target, userNav, false)
 			return
 		}
 		t.History = t.History[:t.HistoryIndex+1]
@@ -178,11 +193,13 @@ func (t *Tab) PushHistory(target string) {
 	t.HistoryIndex = len(t.History) - 1
 	t.URL = target
 	t.ScrollY = 0
+	h.observe(target, userNav, false)
 }
 
 // ReplaceCurrent updates the tab's active history entry in place without
 // dropping forward history.
 func (t *Tab) ReplaceCurrent(target string) {
+	h := t.ensureSimpleHistory()
 	if t.HistoryIndex >= 0 && t.HistoryIndex < len(t.History) {
 		t.History[t.HistoryIndex] = target
 	} else {
@@ -190,6 +207,7 @@ func (t *Tab) ReplaceCurrent(target string) {
 		t.HistoryIndex = 0
 	}
 	t.URL = target
+	h.observe(target, false, true)
 }
 
 // SetScrollY stores the vertical scroll position (clamped to >= 0).
@@ -203,14 +221,20 @@ func (t *Tab) SetScrollY(y int) {
 	t.ScrollY = y
 }
 
-// CanBack reports whether the tab has a previous entry in memory.
+// CanBack reports whether the tab has a previous non-redirect entry in memory.
 func (t *Tab) CanBack() bool {
-	return t != nil && t.HistoryIndex > 0 && len(t.History) > 0
+	if t == nil {
+		return false
+	}
+	return t.ensureSimpleHistory().canBack()
 }
 
-// CanForward reports whether the tab has a next entry in memory.
+// CanForward reports whether the tab has a next non-redirect entry in memory.
 func (t *Tab) CanForward() bool {
-	return t != nil && t.HistoryIndex >= 0 && t.HistoryIndex < len(t.History)-1
+	if t == nil {
+		return false
+	}
+	return t.ensureSimpleHistory().canForward()
 }
 
 // SetTitle updates the tab's compact display title from a page title or URL.

@@ -90,24 +90,24 @@ func NewUI(w webview.WebView, cfg Config) *UI {
 // dedicated topbar chrome WebView (GtkBox on Linux) and content WebViews.
 func (u *UI) Setup() error {
 	bindings := map[string]interface{}{
-		"veloNavigate":        u.Navigate,
-		"veloBack":            u.Back,
-		"veloForward":         u.Forward,
-		"veloReload":          u.Reload,
-		"veloHome":            u.Home,
-		"veloUpdateTitle":     u.UpdateTitle,
-		"veloRecordURL":       u.RecordURL,
-		"veloRecordScroll":    u.RecordScroll,
-		"veloGetCurrentURL":   u.CurrentURL,
-		"veloGetNavState":     u.NavState,
-		"veloNewTab":          u.NewTab,
-		"veloCloseTab":        u.CloseTab,
-		"veloSwitchTab":       u.SwitchTab,
-		"veloNextTab":         u.NextTab,
-		"veloPrevTab":         u.PrevTab,
-		"veloSetSettings":     u.SetSettings,
-		"veloSetSettingsOpen": u.SetSettingsOpen,
-		"veloFocusAddressBar": u.FocusAddressBar,
+		"klyoNavigate":        u.Navigate,
+		"klyoBack":            u.Back,
+		"klyoForward":         u.Forward,
+		"klyoReload":          u.Reload,
+		"klyoHome":            u.Home,
+		"klyoUpdateTitle":     u.UpdateTitle,
+		"klyoRecordURL":       u.RecordURL,
+		"klyoRecordScroll":    u.RecordScroll,
+		"klyoGetCurrentURL":   u.CurrentURL,
+		"klyoGetNavState":     u.NavState,
+		"klyoNewTab":          u.NewTab,
+		"klyoCloseTab":        u.CloseTab,
+		"klyoSwitchTab":       u.SwitchTab,
+		"klyoNextTab":         u.NextTab,
+		"klyoPrevTab":         u.PrevTab,
+		"klyoSetSettings":     u.SetSettings,
+		"klyoSetSettingsOpen": u.SetSettingsOpen,
+		"klyoFocusAddressBar": u.FocusAddressBar,
 	}
 
 	for name, fn := range bindings {
@@ -545,7 +545,7 @@ func (u *UI) navigateTab(tabID int, raw string) NavState {
 	u.mu.Lock()
 	tab := u.tabOrActiveLocked(tabID)
 	prev := tab.URL
-	tab.PushHistory(target)
+	tab.PushUserHistory(target)
 	tab.SetTitle("", target)
 	u.prevURL = prev
 	u.navMode = navNavigate
@@ -576,19 +576,40 @@ func (u *UI) Back() NavState {
 func (u *UI) backTab(tabID int) NavState {
 	u.mu.Lock()
 	tab := u.tabOrActiveLocked(tabID)
-	if !tab.CanBack() {
+	h := tab.ensureSimpleHistory()
+	target, idx, ok := h.back()
+	if !ok {
+		// Stack empty or no stable entry: fall back to native WebKit history.
+		h.markBack()
 		state := u.navStateLocked()
+		title := u.windowTitleLocked()
+		backend := u.backend
+		targetTabID := tab.ID
 		u.mu.Unlock()
+
+		veloDbg("ui: Back fallback nativo tab=%d", targetTabID)
+		if stopper, ok := backend.(interface{ StopLoading(tabID int) }); ok {
+			stopper.StopLoading(targetTabID)
+		}
+		backend.EvalTab(targetTabID, "window.history.back();")
 		u.syncUIState(state)
+		u.setWindowTitle(title)
 		return state
 	}
 
 	prev := tab.URL
-	tab.HistoryIndex--
-	target := tab.History[tab.HistoryIndex]
+	if idx >= 0 && idx < len(tab.History) {
+		tab.HistoryIndex = idx
+		target = tab.History[idx]
+	}
 	if isBlankURL(target) {
 		target = u.cfg.HomeURL
-		tab.History[tab.HistoryIndex] = target
+		if idx >= 0 && idx < len(h.entries) {
+			h.entries[idx].URL = target
+		}
+		if idx >= 0 && idx < len(tab.History) {
+			tab.History[idx] = target
+		}
 	}
 	tab.URL = target
 	tab.ScrollY = 0
@@ -601,6 +622,11 @@ func (u *UI) backTab(tabID int) NavState {
 	targetTabID := tab.ID
 	u.mu.Unlock()
 
+	veloDbg("ui: Back tab=%d target=%s historyIndex=%d", targetTabID, target, idx)
+	// Stop any in-flight redirect before navigating to the stable entry.
+	if stopper, ok := backend.(interface{ StopLoading(tabID int) }); ok {
+		stopper.StopLoading(targetTabID)
+	}
 	backend.Navigate(targetTabID, target)
 	u.syncUIState(state)
 	u.setWindowTitle(title)
@@ -621,7 +647,9 @@ func (u *UI) Forward() NavState {
 func (u *UI) forwardTab(tabID int) NavState {
 	u.mu.Lock()
 	tab := u.tabOrActiveLocked(tabID)
-	if !tab.CanForward() {
+	h := tab.ensureSimpleHistory()
+	target, idx, ok := h.forward()
+	if !ok {
 		state := u.navStateLocked()
 		u.mu.Unlock()
 		u.syncUIState(state)
@@ -629,11 +657,18 @@ func (u *UI) forwardTab(tabID int) NavState {
 	}
 
 	prev := tab.URL
-	tab.HistoryIndex++
-	target := tab.History[tab.HistoryIndex]
+	if idx >= 0 && idx < len(tab.History) {
+		tab.HistoryIndex = idx
+		target = tab.History[idx]
+	}
 	if isBlankURL(target) {
 		target = u.cfg.HomeURL
-		tab.History[tab.HistoryIndex] = target
+		if idx >= 0 && idx < len(h.entries) {
+			h.entries[idx].URL = target
+		}
+		if idx >= 0 && idx < len(tab.History) {
+			tab.History[idx] = target
+		}
 	}
 	tab.URL = target
 	tab.ScrollY = 0
@@ -837,47 +872,47 @@ func (u *UI) handleTabMessage(tabID int, method string, argsJSON string) (interf
 	}
 
 	switch method {
-	case "veloNavigate":
+	case "klyoNavigate":
 		return u.navigateTab(tabID, argString(0)), true
-	case "veloBack":
+	case "klyoBack":
 		return u.backTab(tabID), true
-	case "veloForward":
+	case "klyoForward":
 		return u.forwardTab(tabID), true
-	case "veloReload":
+	case "klyoReload":
 		return u.Reload(), true
-	case "veloHome":
+	case "klyoHome":
 		return u.navigateTab(tabID, u.cfg.HomeURL), true
-	case "veloUpdateTitle":
+	case "klyoUpdateTitle":
 		return u.updateTitleForTab(tabID, argString(0), argString(1)), true
-	case "veloRecordURL":
+	case "klyoRecordURL":
 		return u.recordURLForTab(tabID, argString(0)), true
-	case "veloRecordScroll":
+	case "klyoRecordScroll":
 		u.recordScrollForTab(tabID, argInt(0))
 		return nil, true
-	case "veloGetCurrentURL":
+	case "klyoGetCurrentURL":
 		return u.navStateForTab(tabID).URL, true
-	case "veloGetNavState":
+	case "klyoGetNavState":
 		return u.navStateForTab(tabID), true
-	case "veloNewTab":
+	case "klyoNewTab":
 		return u.NewTab(), true
-	case "veloCloseTab":
+	case "klyoCloseTab":
 		id := argInt(0)
 		if id <= 0 {
 			id = tabID
 		}
 		return u.CloseTab(id), true
-	case "veloSwitchTab":
+	case "klyoSwitchTab":
 		return u.SwitchTab(argInt(0)), true
-	case "veloNextTab":
+	case "klyoNextTab":
 		return u.NextTab(), true
-	case "veloPrevTab":
+	case "klyoPrevTab":
 		return u.PrevTab(), true
-	case "veloSetSettings":
+	case "klyoSetSettings":
 		return u.SetSettings(argString(0), argString(1), argBool(2)), true
-	case "veloSetSettingsOpen":
+	case "klyoSetSettingsOpen":
 		u.SetSettingsOpen(argBool(0))
 		return nil, true
-	case "veloFocusAddressBar":
+	case "klyoFocusAddressBar":
 		u.FocusAddressBar()
 		return nil, true
 	default:
@@ -886,6 +921,11 @@ func (u *UI) handleTabMessage(tabID int, method string, argsJSON string) (interf
 }
 
 func (u *UI) recordURLLocked(tab *Tab, trimmed string, isActive bool) (ignored bool) {
+	// Short cooldown after Back: ignore a fast redirect back to the page we left.
+	if tab.ensureSimpleHistory().isBackReRedirect(trimmed) {
+		veloDbg("ui: Back re-redirect ignored tab=%d url=%s", tab.ID, trimmed)
+		return true
+	}
 	if isActive && (u.navMode == navHistory || u.navMode == navNavigate || u.navMode == navTabSwitch) {
 		// Ignore late events emitted by the outgoing page while transitioning.
 		if u.prevURL != "" && !samePageURL(u.prevURL, tab.URL) && samePageURL(trimmed, u.prevURL) {
@@ -1031,11 +1071,13 @@ func isBlankURL(raw string) bool {
 }
 
 func samePageURL(a, b string) bool {
-	if a == b {
-		return true
+	na := normalizeHistoryURL(a)
+	nb := normalizeHistoryURL(b)
+	if na == nb {
+		return na != ""
 	}
-	pa, errA := url.Parse(strings.TrimSpace(a))
-	pb, errB := url.Parse(strings.TrimSpace(b))
+	pa, errA := url.Parse(na)
+	pb, errB := url.Parse(nb)
 	if errA != nil || errB != nil {
 		return false
 	}
@@ -1367,12 +1409,12 @@ func buildChromeScript(cfg Config) string {
       lastNativeSettingsOpen = settingsOpen;
       return;
     }
-    if (typeof window.veloSetSettingsOpen !== "function") return;
+    if (typeof window.klyoSetSettingsOpen !== "function") return;
     if (nativeSettings) {
       if (settingsOpen === lastNativeSettingsOpen) return;
       lastNativeSettingsOpen = settingsOpen;
     }
-    window.veloSetSettingsOpen(settingsOpen);
+    window.klyoSetSettingsOpen(settingsOpen);
   }
 
   function updateSettings(tabMode, lang, saveSettings) {
@@ -1383,8 +1425,8 @@ func buildChromeScript(cfg Config) string {
       }
     }
     applySettingsUI(tabMode, lang, saveSettings);
-    if (typeof window.veloSetSettings !== "function") return;
-    Promise.resolve(window.veloSetSettings(currentTabMode, currentLang, currentSaveSettings)).then(function (state) {
+    if (typeof window.klyoSetSettings !== "function") return;
+    Promise.resolve(window.klyoSetSettings(currentTabMode, currentLang, currentSaveSettings)).then(function (state) {
       setNavState(state, false);
     }).catch(function () {});
   }
@@ -1480,8 +1522,8 @@ func buildChromeScript(cfg Config) string {
       closeBtn.addEventListener("click", function (e) {
         e.preventDefault();
         e.stopPropagation();
-        if (typeof window.veloCloseTab === "function") {
-          Promise.resolve(window.veloCloseTab(tab.id)).then(function (s) { setNavState(s, true); });
+        if (typeof window.klyoCloseTab === "function") {
+          Promise.resolve(window.klyoCloseTab(tab.id)).then(function (s) { setNavState(s, true); });
         }
       });
       btn.appendChild(closeBtn);
@@ -1490,8 +1532,8 @@ func buildChromeScript(cfg Config) string {
         e.preventDefault();
         e.stopPropagation();
         switchTabLocal(tab.id);
-        if (typeof window.veloSwitchTab === "function") {
-          Promise.resolve(window.veloSwitchTab(tab.id)).then(function (s) { setNavState(s, true); });
+        if (typeof window.klyoSwitchTab === "function") {
+          Promise.resolve(window.klyoSwitchTab(tab.id)).then(function (s) { setNavState(s, true); });
         }
       });
       btn.addEventListener("keydown", function (e) {
@@ -1499,8 +1541,8 @@ func buildChromeScript(cfg Config) string {
           e.preventDefault();
           e.stopPropagation();
           switchTabLocal(tab.id);
-          if (typeof window.veloSwitchTab === "function") {
-            Promise.resolve(window.veloSwitchTab(tab.id)).then(function (s) { setNavState(s, true); });
+          if (typeof window.klyoSwitchTab === "function") {
+            Promise.resolve(window.klyoSwitchTab(tab.id)).then(function (s) { setNavState(s, true); });
           }
         }
       });
@@ -1619,20 +1661,20 @@ func buildChromeScript(cfg Config) string {
           : (idx + 1) %% base.tabs.length;
         switchTabLocal(base.tabs[nextIdx].id);
       }
-      const fn = e.shiftKey ? window.veloPrevTab : window.veloNextTab;
+      const fn = e.shiftKey ? window.klyoPrevTab : window.klyoNextTab;
       if (typeof fn === "function") Promise.resolve(fn()).then(function (s) { setNavState(s, true); });
       return;
     }
     if (mod && !e.altKey && !e.shiftKey && key === "t") {
       e.preventDefault();
       e.stopPropagation();
-      if (typeof window.veloNewTab === "function") Promise.resolve(window.veloNewTab()).then(function (s) { setNavState(s, true); });
+      if (typeof window.klyoNewTab === "function") Promise.resolve(window.klyoNewTab()).then(function (s) { setNavState(s, true); });
       return;
     }
     if (mod && !e.altKey && !e.shiftKey && key === "w") {
       e.preventDefault();
       e.stopPropagation();
-      if (typeof window.veloCloseTab === "function") Promise.resolve(window.veloCloseTab(activeTabId)).then(function (s) { setNavState(s, true); });
+      if (typeof window.klyoCloseTab === "function") Promise.resolve(window.klyoCloseTab(activeTabId)).then(function (s) { setNavState(s, true); });
       return;
     }
     if (mod && !e.altKey && key === "l") {
@@ -1644,7 +1686,13 @@ func buildChromeScript(cfg Config) string {
     if (mod && !e.altKey && key === "r") {
       e.preventDefault();
       e.stopPropagation();
-      if (typeof window.veloReload === "function") window.veloReload();
+      if (typeof window.klyoReload === "function") window.klyoReload();
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && key === "arrowleft") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof window.klyoBack === "function") Promise.resolve(window.klyoBack()).then(function (s) { setNavState(s, true); });
       return;
     }
     if (e.key === "Escape") {
@@ -1733,7 +1781,7 @@ func buildChromeScript(cfg Config) string {
 
     if (newTabBtn) {
       newTabBtn.addEventListener("click", function () {
-        if (typeof window.veloNewTab === "function") Promise.resolve(window.veloNewTab()).then(function (s) { setNavState(s, true); });
+        if (typeof window.klyoNewTab === "function") Promise.resolve(window.klyoNewTab()).then(function (s) { setNavState(s, true); });
       });
     }
     if (formEl && inputEl) {
@@ -1746,8 +1794,8 @@ func buildChromeScript(cfg Config) string {
           return;
         }
         inputEl.blur();
-        if (typeof window.veloNavigate === "function") {
-          Promise.resolve(window.veloNavigate(raw)).then(function (s) { setNavState(s, true); });
+        if (typeof window.klyoNavigate === "function") {
+          Promise.resolve(window.klyoNavigate(raw)).then(function (s) { setNavState(s, true); });
         }
       });
       inputEl.addEventListener("focus", function () {
@@ -1757,25 +1805,25 @@ func buildChromeScript(cfg Config) string {
     if (backBtn) {
       backBtn.addEventListener("click", function () {
         if (backBtn.disabled) return;
-        if (typeof window.veloBack === "function") Promise.resolve(window.veloBack()).then(function (s) { setNavState(s, true); });
+        if (typeof window.klyoBack === "function") Promise.resolve(window.klyoBack()).then(function (s) { setNavState(s, true); });
       });
     }
     if (forwardBtn) {
       forwardBtn.addEventListener("click", function () {
         if (forwardBtn.disabled) return;
-        if (typeof window.veloForward === "function") Promise.resolve(window.veloForward()).then(function (s) { setNavState(s, true); });
+        if (typeof window.klyoForward === "function") Promise.resolve(window.klyoForward()).then(function (s) { setNavState(s, true); });
       });
     }
     if (reloadBtn) {
       reloadBtn.addEventListener("click", function () {
-        if (typeof window.veloReload === "function") Promise.resolve(window.veloReload()).then(function (s) { setNavState(s, true); });
+        if (typeof window.klyoReload === "function") Promise.resolve(window.klyoReload()).then(function (s) { setNavState(s, true); });
       });
     }
     if (homeBtn) {
       homeBtn.addEventListener("click", function () {
         // Show the home URL immediately, then confirm with the backend state.
         setAddressBar(HOME_URL, true);
-        if (typeof window.veloHome === "function") Promise.resolve(window.veloHome()).then(function (s) { setNavState(s, true); });
+        if (typeof window.klyoHome === "function") Promise.resolve(window.klyoHome()).then(function (s) { setNavState(s, true); });
       });
     }
     if (settingsBtn) {
@@ -1802,8 +1850,8 @@ func buildChromeScript(cfg Config) string {
       });
     }
 
-    if (typeof window.veloGetNavState === "function") {
-      Promise.resolve(window.veloGetNavState()).then(function (s) { setNavState(s, true); });
+    if (typeof window.klyoGetNavState === "function") {
+      Promise.resolve(window.klyoGetNavState()).then(function (s) { setNavState(s, true); });
     }
   }
 
@@ -1832,20 +1880,20 @@ func buildContentInitScript(cfg Config) string {
   function reportURL() {
     const href = window.location.href || "";
     if (isBlank(href)) return;
-    if (typeof window.veloRecordURL === "function") {
-      window.veloRecordURL(href);
+    if (typeof window.klyoRecordURL === "function") {
+      window.klyoRecordURL(href);
     }
   }
 
   function reportTitle() {
-    if (typeof window.veloUpdateTitle === "function") {
-      window.veloUpdateTitle(document.title || "", window.location.href || "");
+    if (typeof window.klyoUpdateTitle === "function") {
+      window.klyoUpdateTitle(document.title || "", window.location.href || "");
     }
   }
 
   function flushScroll() {
-    if (typeof window.veloRecordScroll === "function") {
-      window.veloRecordScroll(Math.round(window.scrollY || 0));
+    if (typeof window.klyoRecordScroll === "function") {
+      window.klyoRecordScroll(Math.round(window.scrollY || 0));
     }
   }
 
@@ -1866,9 +1914,9 @@ func buildContentInitScript(cfg Config) string {
       e.stopPropagation();
       flushScroll();
       if (e.shiftKey) {
-        if (typeof window.veloPrevTab === "function") window.veloPrevTab();
+        if (typeof window.klyoPrevTab === "function") window.klyoPrevTab();
       } else {
-        if (typeof window.veloNextTab === "function") window.veloNextTab();
+        if (typeof window.klyoNextTab === "function") window.klyoNextTab();
       }
       return;
     }
@@ -1876,35 +1924,42 @@ func buildContentInitScript(cfg Config) string {
       e.preventDefault();
       e.stopPropagation();
       flushScroll();
-      if (typeof window.veloNewTab === "function") window.veloNewTab();
+      if (typeof window.klyoNewTab === "function") window.klyoNewTab();
       return;
     }
     if (mod && !e.altKey && !e.shiftKey && key === "w") {
       e.preventDefault();
       e.stopPropagation();
       flushScroll();
-      if (typeof window.veloCloseTab === "function") window.veloCloseTab(0);
+      if (typeof window.klyoCloseTab === "function") window.klyoCloseTab(0);
       return;
     }
     if (mod && !e.altKey && key === "l") {
       e.preventDefault();
       e.stopPropagation();
-      if (typeof window.veloFocusAddressBar === "function") window.veloFocusAddressBar();
+      if (typeof window.klyoFocusAddressBar === "function") window.klyoFocusAddressBar();
       return;
     }
     if (mod && !e.altKey && key === "r") {
       e.preventDefault();
       e.stopPropagation();
-      if (typeof window.veloReload === "function") {
-        window.veloReload();
+      if (typeof window.klyoReload === "function") {
+        window.klyoReload();
       } else {
         window.location.reload();
       }
       return;
     }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && key === "arrowleft") {
+      e.preventDefault();
+      e.stopPropagation();
+      flushScroll();
+      if (typeof window.klyoBack === "function") window.klyoBack();
+      return;
+    }
     if (e.key === "Escape") {
-      if (typeof window.veloSetSettingsOpen === "function") {
-        window.veloSetSettingsOpen(false);
+      if (typeof window.klyoSetSettingsOpen === "function") {
+        window.klyoSetSettingsOpen(false);
       }
       window.stop();
     }

@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	defaultAppName       = "Velo Browser"
+	defaultAppName       = "Klyo Browser"
 	defaultHomeURL       = "https://duckduckgo.com/lite"
 	defaultNewTabURL     = "https://lite.duckduckgo.com/lite"
 	defaultSearchURLTmpl = "https://duckduckgo.com/lite/?q=%s"
@@ -25,7 +25,7 @@ const (
 	LangEN = "en"
 )
 
-// Config holds the runtime configuration for Velo Browser.
+// Config holds the runtime configuration for Klyo Browser.
 // History is never persisted to disk. Settings are also kept in memory by default
 // and only written to JSON if the user explicitly enables SaveSettings.
 type Config struct {
@@ -100,7 +100,7 @@ func SettingsPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "velo-browser", "settings.json"), nil
+	return filepath.Join(dir, "klyo-browser", "settings.json"), nil
 }
 
 // LoadSettings reads optional settings from disk if present and enabled.

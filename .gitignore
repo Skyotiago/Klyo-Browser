@@ -32,12 +32,12 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
-velo-browser
-velo-browser.exe
+klyo-browser
+klyo-browser.exe
 vendor/
 
 # Builds locais e artefactos
-velo-browser
+klyo-browser
 *.exe
 *.tar.gz
 *.zip

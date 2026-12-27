@@ -82,6 +82,13 @@ func (b *LightBackend) Navigate(_ int, targetURL string) {
 	})
 }
 
+// StopLoading cancels any in-flight navigation before Back/Forward loads a new URL.
+func (b *LightBackend) StopLoading(_ int) {
+	b.w.Dispatch(func() {
+		b.w.Eval("window.stop();")
+	})
+}
+
 func (b *LightBackend) Reload(_ int, fallbackURL string) {
 	js := "if (!window.location.href || window.location.href === 'about:blank') { window.location.replace(" + quoteJSString(fallbackURL) + "); } else { window.location.reload(); }"
 	b.w.Dispatch(func() {

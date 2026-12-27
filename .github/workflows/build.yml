@@ -26,13 +26,13 @@ jobs:
           sed -i 's/-lwebkit2gtk-4\.0/-lwebkit2gtk-4.1/g' "$RUNNER_TEMP/pkgconfig/webkit2gtk-4.0.pc"
           pkg-config --exists --print-errors gtk+-3.0 webkit2gtk-4.0
           pkg-config --libs webkit2gtk-4.0
-          CGO_ENABLED=1 go build -ldflags="-s -w" -o velo-browser .
-          objcopy --remove-section=.note.gnu.property velo-browser
-          mkdir -p dist/velo-browser-linux-amd64 dist/velo-deb/DEBIAN dist/velo-deb/usr/local/bin
-          cp velo-browser dist/velo-browser-linux-amd64/
-          tar -czvf dist/velo-browser-linux-amd64.tar.gz -C dist velo-browser-linux-amd64
+          CGO_ENABLED=1 go build -ldflags="-s -w" -o klyo-browser .
+          objcopy --remove-section=.note.gnu.property klyo-browser
+          mkdir -p dist/klyo-browser-linux-amd64 dist/velo-deb/DEBIAN dist/velo-deb/usr/local/bin
+          cp klyo-browser dist/klyo-browser-linux-amd64/
+          tar -czvf dist/klyo-browser-linux-amd64.tar.gz -C dist klyo-browser-linux-amd64
           cat <<'CONTROL' > dist/velo-deb/DEBIAN/control
-          Package: velo-browser
+          Package: klyo-browser
           Version: 0.1.0
           Section: web
           Priority: optional
@@ -41,15 +41,15 @@ jobs:
           Maintainer: Santiago
           Description: Lightweight browser built with Go and WebKit2GTK
           CONTROL
-          cp velo-browser dist/velo-deb/usr/local/bin/
-          chmod 755 dist/velo-deb/usr/local/bin/velo-browser
-          dpkg-deb --build dist/velo-deb dist/velo-browser_0.1.0_amd64.deb
+          cp klyo-browser dist/velo-deb/usr/local/bin/
+          chmod 755 dist/velo-deb/usr/local/bin/klyo-browser
+          dpkg-deb --build dist/velo-deb dist/klyo-browser_0.1.0_amd64.deb
       - uses: actions/upload-artifact@v4
         with:
           name: linux-builds
           path: |
-            dist/velo-browser-linux-amd64.tar.gz
-            dist/velo-browser_0.1.0_amd64.deb
+            dist/klyo-browser-linux-amd64.tar.gz
+            dist/klyo-browser_0.1.0_amd64.deb
 
   build-windows:
     runs-on: windows-latest
@@ -63,9 +63,9 @@ jobs:
           CGO_ENABLED: "1"
         shell: pwsh
         run: |
-          go build -ldflags="-s -w -H windowsgui" -o velo-browser.exe .
-          Compress-Archive -Path velo-browser.exe -DestinationPath velo-browser-windows-amd64.zip
+          go build -ldflags="-s -w -H windowsgui" -o klyo-browser.exe .
+          Compress-Archive -Path klyo-browser.exe -DestinationPath klyo-browser-windows-amd64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows-build
-          path: velo-browser-windows-amd64.zip
+          path: klyo-browser-windows-amd64.zip

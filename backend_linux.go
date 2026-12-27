@@ -348,10 +348,10 @@ static GtkWidget* velo_create_tab_webview(int tab_id,
              debug_enabled ? 1 : 0);
     WebKitUserContentManager *ucm = webkit_user_content_manager_new();
     g_signal_connect(ucm,
-                     "script-message-received::veloTab",
+                     "script-message-received::klyoTab",
                      G_CALLBACK(velo_on_script_message),
                      GINT_TO_POINTER(tab_id));
-    webkit_user_content_manager_register_script_message_handler(ucm, "veloTab");
+    webkit_user_content_manager_register_script_message_handler(ucm, "klyoTab");
 
     if (bridge_js && bridge_js[0] != '\0') {
         WebKitUserScript *bridge = webkit_user_script_new(
@@ -1116,7 +1116,7 @@ func goVeloSettingsMode(mode *C.char) {
 	lang := owner.panelLang
 	save := owner.panelSave
 	owner.mu.Unlock()
-	owner.sendSettingsMessage("veloSetSettings", m, lang, save)
+	owner.sendSettingsMessage("klyoSetSettings", m, lang, save)
 }
 
 //export goVeloSettingsLang
@@ -1131,7 +1131,7 @@ func goVeloSettingsLang(lang *C.char) {
 	mode := owner.panelMode
 	save := owner.panelSave
 	owner.mu.Unlock()
-	owner.sendSettingsMessage("veloSetSettings", mode, l, save)
+	owner.sendSettingsMessage("klyoSetSettings", mode, l, save)
 }
 
 //export goVeloSettingsSaveCheck
@@ -1146,7 +1146,7 @@ func goVeloSettingsSaveCheck(save C.gboolean) {
 	mode := owner.panelMode
 	lang := owner.panelLang
 	owner.mu.Unlock()
-	owner.sendSettingsMessage("veloSetSettings", mode, lang, v)
+	owner.sendSettingsMessage("klyoSetSettings", mode, lang, v)
 }
 
 //export goVeloSettingsClose
@@ -1155,7 +1155,7 @@ func goVeloSettingsClose() {
 	if owner == nil {
 		return
 	}
-	owner.sendSettingsMessage("veloSetSettingsOpen", false)
+	owner.sendSettingsMessage("klyoSetSettingsOpen", false)
 }
 
 //export goVeloSettingsCloseButton
@@ -1166,7 +1166,7 @@ func goVeloSettingsCloseButton() {
 	}
 	// The footer button only closes the panel; each change already persisted
 	// through SetSettings when it was made.
-	owner.sendSettingsMessage("veloSetSettingsOpen", false)
+	owner.sendSettingsMessage("klyoSetSettingsOpen", false)
 }
 
 //export goVeloWebViewTitleChanged
@@ -1188,7 +1188,7 @@ func goVeloWebViewTitleChanged(tabID C.int, title *C.char, uri *C.char) {
 	owner.handleNativeTitleChange(int(tabID), rawTitle, rawURI)
 }
 
-// LinuxBackend hosts Velo Browser on Linux (GTK3 + WebKit2GTK 4.1) using a
+// LinuxBackend hosts Klyo Browser on Linux (GTK3 + WebKit2GTK 4.1) using a
 // native vertical GtkBox:
 //   - Top: dedicated chrome WebKitWebView (always visible, never hidden by YouTube/SPAs)
 //   - Bottom: GtkStack holding either a single WebKitWebView (Light mode) or
@@ -1535,6 +1535,27 @@ func (b *LinuxBackend) CloseTab(tabID int) {
 				C.velo_view_stop_loading(view)
 			}
 			C.velo_stack_remove_view(stack, view)
+		}
+	})
+}
+
+// StopLoading cancels an in-flight load (for example a redirect chain) on the
+// target tab before Back/Forward navigates to a stable URL.
+func (b *LinuxBackend) StopLoading(tabID int) {
+	b.w.Dispatch(func() {
+		b.mu.Lock()
+		isPrimary := b.mode != TabModeReal || b.primaryTabID == tabID
+		view := b.views[tabID]
+		primary := b.primaryView
+		b.mu.Unlock()
+
+		target := view
+		if isPrimary {
+			target = primary
+		}
+		if target != nil && C.velo_view_is_loading(target) != 0 {
+			veloDbg("backend: StopLoading tab=%d primary=%t", tabID, isPrimary)
+			C.velo_view_stop_loading(target)
 		}
 	})
 }
@@ -2001,7 +2022,7 @@ func (b *LinuxBackend) handleNativeURIChange(rawTabID int, uri string) {
 		return
 	}
 	args, _ := json.Marshal([]string{uri})
-	_, _ = b.handler(tabID, "veloRecordURL", string(args))
+	_, _ = b.handler(tabID, "klyoRecordURL", string(args))
 }
 
 func (b *LinuxBackend) handleNativeTitleChange(rawTabID int, title, uri string) {
@@ -2013,7 +2034,7 @@ func (b *LinuxBackend) handleNativeTitleChange(rawTabID int, title, uri string) 
 		return
 	}
 	args, _ := json.Marshal([]string{title, uri})
-	_, _ = b.handler(tabID, "veloUpdateTitle", string(args))
+	_, _ = b.handler(tabID, "klyoUpdateTitle", string(args))
 }
 
 func (b *LinuxBackend) handleScriptMessage(tabID int, raw string) {
@@ -2059,7 +2080,7 @@ func buildSecondaryBridgeJS(tabID int) string {
       const id = seq++;
       pending[id] = resolve;
       try {
-        window.webkit.messageHandlers.veloTab.postMessage(JSON.stringify({
+        window.webkit.messageHandlers.klyoTab.postMessage(JSON.stringify({
           id: id,
           tabId: TAB_ID,
           method: method,
@@ -2073,10 +2094,10 @@ func buildSecondaryBridgeJS(tabID int) string {
   }
 
   [
-    "veloNavigate", "veloBack", "veloForward", "veloReload", "veloHome",
-    "veloUpdateTitle", "veloRecordURL", "veloGetCurrentURL", "veloGetNavState",
-    "veloNewTab", "veloCloseTab", "veloSwitchTab", "veloNextTab", "veloPrevTab",
-    "veloSetSettings", "veloSetSettingsOpen", "veloFocusAddressBar", "veloRecordScroll"
+    "klyoNavigate", "klyoBack", "klyoForward", "klyoReload", "klyoHome",
+    "klyoUpdateTitle", "klyoRecordURL", "klyoGetCurrentURL", "klyoGetNavState",
+    "klyoNewTab", "klyoCloseTab", "klyoSwitchTab", "klyoNextTab", "klyoPrevTab",
+    "klyoSetSettings", "klyoSetSettingsOpen", "klyoFocusAddressBar", "klyoRecordScroll"
   ].forEach(function (name) {
     window[name] = function () {
       return call(name, Array.prototype.slice.call(arguments));

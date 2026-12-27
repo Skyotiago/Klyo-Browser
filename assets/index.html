@@ -3,47 +3,47 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Velo Browser</title>
+  <title>Klyo Browser</title>
   <style>
     :host, :root {
       all: initial;
       display: block;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", sans-serif;
       color-scheme: light dark;
-      --velo-bg: #f6f6f7;
-      --velo-tabstrip-bg: #eceef1;
-      --velo-tab-active-bg: #f6f6f7;
-      --velo-panel-bg: #ffffff;
-      --velo-border: #d8dadd;
-      --velo-text: #1c1d21;
-      --velo-muted: #5c606a;
-      --velo-input-bg: #ffffff;
-      --velo-input-border: #cfd2d7;
-      --velo-hover: #e2e4e9;
-      --velo-active: #d6d9e0;
-      --velo-accent: #2563eb;
-      --velo-accent-text: #ffffff;
-      --velo-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
-      --velo-panel-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+      --klyo-bg: #f6f6f7;
+      --klyo-tabstrip-bg: #eceef1;
+      --klyo-tab-active-bg: #f6f6f7;
+      --klyo-panel-bg: #ffffff;
+      --klyo-border: #d8dadd;
+      --klyo-text: #1c1d21;
+      --klyo-muted: #5c606a;
+      --klyo-input-bg: #ffffff;
+      --klyo-input-border: #cfd2d7;
+      --klyo-hover: #e2e4e9;
+      --klyo-active: #d6d9e0;
+      --klyo-accent: #2563eb;
+      --klyo-accent-text: #ffffff;
+      --klyo-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
+      --klyo-panel-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
     }
 
     @media (prefers-color-scheme: dark) {
       :host, :root {
-        --velo-bg: #17181c;
-        --velo-tabstrip-bg: #101114;
-        --velo-tab-active-bg: #17181c;
-        --velo-panel-bg: #1b1d22;
-        --velo-border: #2a2d34;
-        --velo-text: #e8eaed;
-        --velo-muted: #9aa0aa;
-        --velo-input-bg: #0f1013;
-        --velo-input-border: #2f333c;
-        --velo-hover: #252830;
-        --velo-active: #30343e;
-        --velo-accent: #60a5fa;
-        --velo-accent-text: #0b1220;
-        --velo-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
-        --velo-panel-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+        --klyo-bg: #17181c;
+        --klyo-tabstrip-bg: #101114;
+        --klyo-tab-active-bg: #17181c;
+        --klyo-panel-bg: #1b1d22;
+        --klyo-border: #2a2d34;
+        --klyo-text: #e8eaed;
+        --klyo-muted: #9aa0aa;
+        --klyo-input-bg: #0f1013;
+        --klyo-input-border: #2f333c;
+        --klyo-hover: #252830;
+        --klyo-active: #30343e;
+        --klyo-accent: #60a5fa;
+        --klyo-accent-text: #0b1220;
+        --klyo-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+        --klyo-panel-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
       }
     }
 
@@ -77,9 +77,9 @@
       display: flex;
       flex-direction: column;
       height: 72px;
-      background: var(--velo-bg);
-      border-bottom: 1px solid var(--velo-border);
-      box-shadow: var(--velo-shadow);
+      background: var(--klyo-bg);
+      border-bottom: 1px solid var(--klyo-border);
+      box-shadow: var(--klyo-shadow);
       user-select: none;
     }
 
@@ -96,8 +96,8 @@
       gap: 4px;
       height: 30px;
       padding: 4px 8px 0 8px;
-      background: var(--velo-tabstrip-bg);
-      border-bottom: 1px solid var(--velo-border);
+      background: var(--klyo-tabstrip-bg);
+      border-bottom: 1px solid var(--klyo-border);
       overflow: hidden;
     }
 
@@ -127,7 +127,7 @@
       border: 0;
       border-radius: 5px;
       background: transparent;
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
       font-family: inherit;
       font-size: 12px;
       line-height: 1;
@@ -137,13 +137,13 @@
     }
 
     .velo-tabscroll:hover:not(:disabled) {
-      background: var(--velo-hover);
-      color: var(--velo-text);
+      background: var(--klyo-hover);
+      color: var(--klyo-text);
       opacity: 1;
     }
 
     .velo-tabscroll:active:not(:disabled) {
-      background: var(--velo-active);
+      background: var(--klyo-active);
     }
 
     .velo-tabscroll:disabled {
@@ -153,7 +153,7 @@
     }
 
     .velo-tabscroll:focus-visible {
-      outline: 2px solid var(--velo-accent);
+      outline: 2px solid var(--klyo-accent);
       outline-offset: -1px;
     }
 
@@ -170,7 +170,7 @@
       border-bottom: 0;
       border-radius: 6px 6px 0 0;
       background: transparent;
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
       font-family: inherit;
       font-size: 12px;
       line-height: 25px;
@@ -180,16 +180,16 @@
     }
 
     .velo-tab:hover {
-      background: var(--velo-hover);
-      color: var(--velo-text);
+      background: var(--klyo-hover);
+      color: var(--klyo-text);
     }
 
     .velo-tab.is-active {
-      background: var(--velo-tab-active-bg);
-      border-color: var(--velo-border);
-      color: var(--velo-text);
+      background: var(--klyo-tab-active-bg);
+      border-color: var(--klyo-border);
+      color: var(--klyo-text);
       font-weight: 500;
-      box-shadow: inset 0 2px 0 var(--velo-accent);
+      box-shadow: inset 0 2px 0 var(--klyo-accent);
     }
 
     .velo-tab-title {
@@ -213,7 +213,7 @@
       border: 0;
       border-radius: 4px;
       background: transparent;
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
       font-size: 13px;
       line-height: 1;
       cursor: pointer;
@@ -222,13 +222,13 @@
     }
 
     .velo-tab-close:hover {
-      background: var(--velo-active);
-      color: var(--velo-text);
+      background: var(--klyo-active);
+      color: var(--klyo-text);
       opacity: 1;
     }
 
     .velo-tab-close:focus-visible {
-      outline: 2px solid var(--velo-accent);
+      outline: 2px solid var(--klyo-accent);
       outline-offset: -1px;
     }
 
@@ -244,7 +244,7 @@
       border: 0;
       border-radius: 6px;
       background: transparent;
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
       font-family: inherit;
       font-size: 16px;
       font-weight: 400;
@@ -254,16 +254,16 @@
     }
 
     #velo-new-tab:hover {
-      background: var(--velo-hover);
-      color: var(--velo-text);
+      background: var(--klyo-hover);
+      color: var(--klyo-text);
     }
 
     #velo-new-tab:active {
-      background: var(--velo-active);
+      background: var(--klyo-active);
     }
 
     #velo-new-tab:focus-visible {
-      outline: 2px solid var(--velo-accent);
+      outline: 2px solid var(--klyo-accent);
       outline-offset: -1px;
     }
 
@@ -273,7 +273,7 @@
       gap: 6px;
       height: 41px;
       padding: 0 10px;
-      background: var(--velo-bg);
+      background: var(--klyo-bg);
     }
 
     .velo-nav {
@@ -294,17 +294,17 @@
       border: 0;
       border-radius: 6px;
       background: transparent;
-      color: var(--velo-text);
+      color: var(--klyo-text);
       cursor: pointer;
       transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
     }
 
     .velo-btn:hover:not(:disabled) {
-      background: var(--velo-hover);
+      background: var(--klyo-hover);
     }
 
     .velo-btn:active:not(:disabled) {
-      background: var(--velo-active);
+      background: var(--klyo-active);
     }
 
     .velo-btn:disabled {
@@ -314,12 +314,12 @@
     }
 
     .velo-btn.is-open {
-      background: var(--velo-active);
-      color: var(--velo-accent);
+      background: var(--klyo-active);
+      color: var(--klyo-accent);
     }
 
     .velo-btn:focus-visible {
-      outline: 2px solid var(--velo-accent);
+      outline: 2px solid var(--klyo-accent);
       outline-offset: -1px;
     }
 
@@ -347,10 +347,10 @@
       height: 28px;
       padding: 0 10px;
       margin: 0;
-      border: 1px solid var(--velo-input-border);
+      border: 1px solid var(--klyo-input-border);
       border-radius: 6px;
-      background: var(--velo-input-bg);
-      color: var(--velo-text);
+      background: var(--klyo-input-bg);
+      color: var(--klyo-text);
       font-family: inherit;
       font-size: 13px;
       line-height: 28px;
@@ -359,11 +359,11 @@
     }
 
     #velo-url::placeholder {
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
     }
 
     #velo-url:focus {
-      border-color: var(--velo-accent);
+      border-color: var(--klyo-accent);
       box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
     }
 
@@ -384,7 +384,7 @@
       border: 0;
       border-radius: 6px;
       background: transparent;
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
       font-family: inherit;
       font-size: 11px;
       font-weight: 600;
@@ -395,12 +395,12 @@
     }
 
     #velo-home:hover {
-      background: var(--velo-hover);
-      color: var(--velo-text);
+      background: var(--klyo-hover);
+      color: var(--klyo-text);
     }
 
     #velo-home:focus-visible {
-      outline: 2px solid var(--velo-accent);
+      outline: 2px solid var(--klyo-accent);
       outline-offset: -1px;
     }
 
@@ -433,11 +433,11 @@
       flex-direction: column;
       overflow: hidden;
       padding: 14px;
-      border: 1px solid var(--velo-border);
+      border: 1px solid var(--klyo-border);
       border-radius: 10px;
-      background: var(--velo-panel-bg);
-      color: var(--velo-text);
-      box-shadow: var(--velo-panel-shadow);
+      background: var(--klyo-panel-bg);
+      color: var(--klyo-text);
+      box-shadow: var(--klyo-panel-shadow);
       z-index: 30;
       user-select: none;
       font-family: inherit;
@@ -464,7 +464,7 @@
       flex: 0 0 auto;
       margin-top: 10px;
       padding-top: 8px;
-      border-top: 1px solid var(--velo-border);
+      border-top: 1px solid var(--klyo-border);
     }
 
     .velo-save-btn {
@@ -472,8 +472,8 @@
       height: 30px;
       border: 0;
       border-radius: 6px;
-      background: var(--velo-accent);
-      color: var(--velo-accent-text);
+      background: var(--klyo-accent);
+      color: var(--klyo-accent-text);
       font-family: inherit;
       font-size: 12.5px;
       font-weight: 600;
@@ -485,7 +485,7 @@
     }
 
     .velo-save-btn:focus-visible {
-      outline: 2px solid var(--velo-accent);
+      outline: 2px solid var(--klyo-accent);
       outline-offset: 2px;
     }
 
@@ -502,7 +502,7 @@
       border: 0;
       border-radius: 6px;
       background: transparent;
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
       font-size: 16px;
       line-height: 1;
       cursor: pointer;
@@ -512,8 +512,8 @@
     }
 
     .velo-modal-close:hover {
-      background: var(--velo-hover);
-      color: var(--velo-text);
+      background: var(--klyo-hover);
+      color: var(--klyo-text);
     }
 
     .velo-setting-group {
@@ -528,7 +528,7 @@
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
     }
 
     .velo-segmented {
@@ -537,8 +537,8 @@
       gap: 4px;
       padding: 3px;
       border-radius: 8px;
-      background: var(--velo-tabstrip-bg);
-      border: 1px solid var(--velo-border);
+      background: var(--klyo-tabstrip-bg);
+      border: 1px solid var(--klyo-border);
     }
 
     .velo-seg-btn {
@@ -547,7 +547,7 @@
       border: 0;
       border-radius: 6px;
       background: transparent;
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
       font-family: inherit;
       font-size: 12px;
       font-weight: 500;
@@ -556,18 +556,18 @@
     }
 
     .velo-seg-btn:hover {
-      color: var(--velo-text);
+      color: var(--klyo-text);
     }
 
     .velo-seg-btn.is-selected {
-      background: var(--velo-accent);
-      color: var(--velo-accent-text);
+      background: var(--klyo-accent);
+      color: var(--klyo-accent-text);
       font-weight: 600;
     }
 
     .velo-setting-hint {
       font-size: 11px;
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
       margin: 0;
     }
 
@@ -576,21 +576,21 @@
       align-items: center;
       gap: 8px;
       padding-top: 8px;
-      border-top: 1px solid var(--velo-border);
+      border-top: 1px solid var(--klyo-border);
       font-size: 12.5px;
       cursor: pointer;
     }
 
     .velo-check-row input {
       margin: 0;
-      accent-color: var(--velo-accent);
+      accent-color: var(--klyo-accent);
       cursor: pointer;
     }
 
     .velo-modal-footer {
       margin-top: 6px;
       font-size: 11px;
-      color: var(--velo-muted);
+      color: var(--klyo-muted);
       text-align: center;
     }
   </style>
@@ -605,7 +605,7 @@
         <button id="velo-new-tab" type="button" title="Nova tab (Ctrl+T)" aria-label="Nova tab">+</button>
       </div>
 
-      <div id="velo-bar" role="toolbar" aria-label="Velo Browser">
+      <div id="velo-bar" role="toolbar" aria-label="Klyo Browser">
         <div class="velo-nav">
           <button id="velo-back" class="velo-btn" type="button" title="Voltar" aria-label="Voltar" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true">

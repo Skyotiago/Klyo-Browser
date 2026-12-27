@@ -1,4 +1,4 @@
-module github.com/Skyotiago/velo-browser
+module github.com/Skyotiago/klyo-browser
 
 go 1.22.2
 

@@ -131,10 +131,10 @@ func TestEmbeddedChrome(t *testing.T) {
 
 	chromeScript := buildChromeScript(DefaultConfig())
 	for _, token := range []string{
-		"veloNavigate", "veloBack", "veloForward",
-		"veloGetNavState", "veloNewTab", "veloCloseTab",
-		"veloSwitchTab", "veloNextTab", "veloPrevTab", "veloSetSettings",
-		"veloSetSettingsOpen", "__veloSetNavState", "applyLanguage",
+		"klyoNavigate", "klyoBack", "klyoForward",
+		"klyoGetNavState", "klyoNewTab", "klyoCloseTab",
+		"klyoSwitchTab", "klyoNextTab", "klyoPrevTab", "klyoSetSettings",
+		"klyoSetSettingsOpen", "__veloSetNavState", "applyLanguage",
 		"backBtn.disabled = !canBack", "forwardBtn.disabled = !canForward",
 		`key === "tab"`, `key === "t"`, `key === "w"`, "Escape",
 	} {
@@ -145,8 +145,8 @@ func TestEmbeddedChrome(t *testing.T) {
 
 	contentScript := buildContentInitScript(DefaultConfig())
 	for _, token := range []string{
-		"veloRecordURL", "veloUpdateTitle", "veloRecordScroll",
-		"veloFocusAddressBar", "__veloRestoreScroll", "pushState",
+		"klyoRecordURL", "klyoUpdateTitle", "klyoRecordScroll",
+		"klyoFocusAddressBar", "__veloRestoreScroll", "pushState",
 	} {
 		if !strings.Contains(contentScript, token) {
 			t.Fatalf("missing expected token %q in content script", token)
@@ -381,7 +381,7 @@ func TestSettingsSwitchLanguageAndBackgroundMessages(t *testing.T) {
 	}
 
 	// Simulate background tab 1 updating title via script message: must not change active tab or URL.
-	ui.handleTabMessage(tab1ID, "veloUpdateTitle", `["Background Title","https://duckduckgo.com/lite/"]`)
+	ui.handleTabMessage(tab1ID, "klyoUpdateTitle", `["Background Title","https://duckduckgo.com/lite/"]`)
 	after := ui.NavState()
 	if after.ActiveTabID != tab2ID || after.URL != "https://lite.duckduckgo.com/lite" {
 		t.Fatalf("background tab message hijacked active tab: %+v", after)

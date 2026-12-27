@@ -21,20 +21,20 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Build velo-browser.exe
+      - name: Build klyo-browser.exe
         shell: pwsh
         run: |
           $env:CGO_ENABLED = "1"
-          go build -ldflags="-s -w" -o velo-browser.exe .
+          go build -ldflags="-s -w" -o klyo-browser.exe .
 
       - name: Package zip
         shell: pwsh
         run: |
           $tag = "${{ inputs.tag }}"
-          Compress-Archive -Path velo-browser.exe -DestinationPath "velo-browser-${tag}-windows-amd64.zip" -Force
+          Compress-Archive -Path klyo-browser.exe -DestinationPath "klyo-browser-${tag}-windows-amd64.zip" -Force
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-release
-          path: velo-browser-*-windows-amd64.zip
+          path: klyo-browser-*-windows-amd64.zip
