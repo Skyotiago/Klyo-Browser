@@ -1,0 +1,40 @@
+name: Build Windows Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build (e.g. v0.2.0)'
+        required: true
+        default: 'v0.2.0'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build velo-browser.exe
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = "1"
+          go build -ldflags="-s -w" -o velo-browser.exe .
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $tag = "${{ inputs.tag }}"
+          Compress-Archive -Path velo-browser.exe -DestinationPath "velo-browser-${tag}-windows-amd64.zip" -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: velo-browser-*-windows-amd64.zip
