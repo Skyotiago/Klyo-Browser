@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Klyo Browser
+GenericName=Web Browser
+Comment=Aceder à Internet e navegar na web
+Exec=/usr/local/bin/klyo-browser %u
+Icon=klyo-browser
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;
+StartupNotify=true
+Keywords=internet;web;browser;klyo;
